@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { listBoardThemes } from '../../themes/boardThemes';
+import { DEFAULT_PIECE_STYLE_ID, listPieceStyles } from '../../themes/pieceStyles';
 import { ChessBoard2D } from '../board2d/ChessBoard2D';
 import { ChessBoard3D, type Board3DHandle } from '../board3d/ChessBoard3D';
 import type { BoardViewProps } from './boardTypes';
@@ -7,18 +8,23 @@ import { Icon } from '../ui/Icon';
 
 export type ViewMode = '2d' | '3d';
 
-interface Props extends Omit<BoardViewProps, 'themeId'> {
+interface Props extends Omit<BoardViewProps, 'themeId' | 'pieceStyleId'> {
   mode: ViewMode;
   onModeChange: (m: ViewMode) => void;
   themeId: string;
   onThemeChange: (id: string) => void;
+  pieceStyleId?: string;
+  onPieceStyleChange: (id: string) => void;
   onFlip: () => void;
 }
 
-export function ChessBoardContainer({ mode, onModeChange, themeId, onThemeChange, onFlip, ...view }: Props) {
+export function ChessBoardContainer({
+  mode, onModeChange, themeId, onThemeChange,
+  pieceStyleId = DEFAULT_PIECE_STYLE_ID, onPieceStyleChange, onFlip, ...view
+}: Props) {
   const handle = useRef<Board3DHandle | null>(null);
   const [, force] = useState(0);
-  const boardProps = { ...view, themeId };
+  const boardProps = { ...view, themeId, pieceStyleId };
   return (
     <div className="board-container">
       <div className="board-toolbar" role="toolbar" aria-label="Options du plateau">
@@ -30,6 +36,12 @@ export function ChessBoardContainer({ mode, onModeChange, themeId, onThemeChange
           <span>Plateau</span>
           <select value={themeId} onChange={(e) => onThemeChange(e.target.value)}>
             {listBoardThemes().map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+        <label className="field-inline">
+          <span>Pièces</span>
+          <select value={pieceStyleId} onChange={(e) => onPieceStyleChange(e.target.value)}>
+            {listPieceStyles().map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
         <button onClick={onFlip} title="Retourner le plateau (F)"><Icon name="flip" size={16} /> Retourner</button>

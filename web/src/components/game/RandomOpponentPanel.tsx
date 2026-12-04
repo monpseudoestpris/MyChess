@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { EngineConfig } from '@rcg/shared';
 import { api } from '../../services/apiClient';
 import type { Phase, RandomSetup } from '../../state/useChessApp';
@@ -40,13 +40,21 @@ export function RandomOpponentPanel({ engines, random, onRandom, phase, onDraw, 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const slug = file || opp?.slug || '';
 
+  // Réinitialise le nom saisi et le message dès qu'on tire un nouvel adversaire (évite d'écraser le précédent).
+  useEffect(() => { setFile(''); setMsg(null); }, [opp?.seed]);
+
   const save = async () => {
     if (!opp) return;
     setMsg(null);
     const cfg = engines.find((e) => e.id === opp.engineId);
     try {
-      await api.savePersonality(opp.engineId, `${slug}.txt`, opp.text, target, target === 'engine' && cfg?.dialect === 'rodent4');
-      setMsg({ ok: true, text: `Enregistrée : ${slug}.txt — disponible dans l'atelier Personnalités.` });
+      const existing = await api.listPersonalities(opp.engineId);
+      const fileName = `${slug}.txt`;
+      if (existing.some((f) => f.fileName === fileName && f.origin === target)) {
+        if (!window.confirm(`Un fichier « ${fileName} » existe déjà (${target === 'app' ? 'application' : 'moteur'}). Le remplacer ?`)) return;
+      }
+      await api.savePersonality(opp.engineId, fileName, opp.text, target, target === 'engine' && cfg?.dialect === 'rodent4');
+      setMsg({ ok: true, text: `Enregistrée : ${fileName} — disponible dans l'atelier Personnalités.` });
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }); }
   };
 

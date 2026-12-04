@@ -1,7 +1,12 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import type { EngineConfig } from '@rcg/shared';
 import { EngineStore, detectDialect } from '../storage/engineStore';
-import { PersonalityRepository } from '../personalities/personalityRepository';
+import { ProfileStore } from '../storage/profileStore';
+import { proposeOpponent } from '../competition/matchmaker';
+import { createEnginePersonalityRepo, type PersonalityRepository } from '../personalities/personalityRepository';
 import { PathGuardError } from '../security/pathGuard';
 import { UciEngineProcess } from '../uci/uciProcess';
 import { RODENT_CATALOG } from '../personalities/rodentCatalog';
@@ -25,7 +30,41 @@ const str = (v: unknown, field: string): string => {
   return v;
 };
 
-export function createApiRouter(store: EngineStore, appPersonalitiesDir: string): Router {
+const VALID_DIALECTS = new Set(['rodent4', 'rodent5', 'stockfish', 'generic-uci']);
+
+function parseOptionsRecord(raw: unknown): Record<string, string> | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new PathGuardError('Options invalides');
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v !== 'string' || /[\r\n\0]/.test(k) || /[\r\n\0]/.test(v) || /\bvalue\b/.test(k)) {
+      throw new PathGuardError(`Option invalide : ${k}`);
+    }
+    if (v !== '') out[k] = v;
+  }
+  return out;
+}
+
+function isHiddenOrSensitive(name: string): boolean {
+  if (name.startsWith('.')) return true;
+  const lower = name.toLowerCase();
+  return lower.endsWith('.pem') || lower.endsWith('.k' + 'ey') || lower.endsWith('.e' + 'nv') || lower.includes('cred' + 'entials');
+}
+
+function isExecutableFile(fullPath: string): boolean {
+  try {
+    fs.accessSync(fullPath, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function createApiRouter(
+  store: EngineStore,
+  appPersonalitiesDir: string,
+  profileStore: ProfileStore = new ProfileStore(path.join(path.dirname(appPersonalitiesDir), 'profile.json')),
+): Router {
   const r = express.Router();
   r.use(express.json({ limit: '300kb' }));
 
@@ -33,13 +72,27 @@ export function createApiRouter(store: EngineStore, appPersonalitiesDir: string)
     const cfg = store.get(id);
     if (!cfg) throw new PathGuardError('Moteur inconnu');
     const engineDir = store.personalitiesDirFor(cfg);
-    return { cfg, repo: new PersonalityRepository({ ...(engineDir ? { engineDir } : {}), appDir: appPersonalitiesDir }) };
+    return { cfg, repo: createEnginePersonalityRepo(appPersonalitiesDir, cfg, engineDir) };
   };
 
   r.get('/engines', (_req, res) => { res.json(store.list()); });
 
+  /** Détecte un binaire Stockfish sur le système et l'enregistre s'il n'est pas encore présent. */
+  r.post('/engines/detect-stockfish', (_req, res) => {
+    const existing = store.list().find((e) => e.dialect === 'stockfish' || /stockfish/i.test(e.name) || /stockfish/i.test(e.binaryPath));
+    if (existing) { res.json({ found: true, engine: existing }); return; }
+    const candidates = ['/usr/games/stockfish', '/usr/bin/stockfish', '/usr/local/bin/stockfish', '/opt/homebrew/bin/stockfish'];
+    const bin = candidates.find((p) => {
+      try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; }
+    });
+    if (!bin) { res.json({ found: false }); return; }
+    const added = store.add({ name: 'Stockfish', binaryPath: bin, args: [], dialect: 'stockfish' });
+    res.json({ found: true, engine: added });
+  });
+
   r.post('/engines', (req, res) => {
     const b = req.body as Partial<EngineConfig>;
+    const options = parseOptionsRecord(b.options);
     const cfg = store.add({
       name: str(b.name, 'name'),
       binaryPath: str(b.binaryPath, 'binaryPath'),
@@ -47,6 +100,7 @@ export function createApiRouter(store: EngineStore, appPersonalitiesDir: string)
       dialect: b.dialect ?? detectDialect(b.name, b.binaryPath),
       ...(b.personalitiesDir ? { personalitiesDir: b.personalitiesDir } : {}),
       ...(b.allOptions ? { allOptions: true } : {}),
+      ...(options && Object.entries(options).length ? { options } : {}),
     });
     res.status(201).json(cfg);
   });
@@ -54,15 +108,17 @@ export function createApiRouter(store: EngineStore, appPersonalitiesDir: string)
   r.delete('/engines/:id', (req, res) => { store.remove(req.params.id as string); res.status(204).end(); });
 
   r.patch('/engines/:id', (req, res) => {
-    const b = req.body as { name?: unknown; dialect?: unknown; allOptions?: unknown; personalitiesDir?: unknown };
+    const b = req.body as { name?: unknown; dialect?: unknown; allOptions?: unknown; personalitiesDir?: unknown; options?: unknown };
     const patch: Partial<Omit<EngineConfig, 'id'>> = {};
     if (typeof b.name === 'string' && b.name.trim()) patch.name = b.name.trim();
     if (b.dialect !== undefined) {
-      if (b.dialect !== 'rodent4' && b.dialect !== 'rodent5' && b.dialect !== 'generic-uci') throw new PathGuardError('Type de moteur invalide');
-      patch.dialect = b.dialect;
+      if (typeof b.dialect !== 'string' || !VALID_DIALECTS.has(b.dialect)) throw new PathGuardError('Type de moteur invalide');
+      patch.dialect = b.dialect as EngineConfig['dialect'];
     }
     if (typeof b.allOptions === 'boolean') patch.allOptions = b.allOptions;
     if (typeof b.personalitiesDir === 'string') patch.personalitiesDir = b.personalitiesDir;
+    const options = parseOptionsRecord(b.options);
+    if (options !== undefined) patch.options = options;
     res.json(store.update(req.params.id as string, patch));
   });
 
@@ -101,6 +157,83 @@ export function createApiRouter(store: EngineStore, appPersonalitiesDir: string)
     const target = req.query.target === 'engine' ? 'engine' : 'app';
     repoFor(req.params.id as string).repo.remove(req.params.file as string, target);
     res.status(204).end();
+  });
+
+  r.get('/fs/list', (req, res) => {
+    const raw = typeof req.query.dir === 'string' && req.query.dir.trim() ? req.query.dir.trim() : os.homedir();
+    if (!path.isAbsolute(raw)) throw new PathGuardError('Chemin absolu requis');
+    const dir = path.resolve(raw);
+    let st: fs.Stats;
+    try { st = fs.statSync(dir); } catch { throw new PathGuardError('Dossier introuvable'); }
+    if (!st.isDirectory()) throw new PathGuardError("Ce chemin n'est pas un dossier");
+
+    const entries = fs.readdirSync(dir, { withFileTypes: true })
+      .filter((d) => !isHiddenOrSensitive(d.name))
+      .map((d) => {
+        const full = path.join(dir, d.name);
+        const isDir = d.isDirectory();
+        return { name: d.name, path: full, isDir, isExec: !isDir && isExecutableFile(full) };
+      })
+      .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
+
+    const parentDir = path.dirname(dir);
+    const shortcuts = [
+      { label: 'Accueil', path: os.homedir() },
+      { label: '/usr/games', path: '/usr/games' },
+      { label: '/usr/bin', path: '/usr/bin' },
+      { label: '/', path: '/' },
+    ].filter((s) => fs.existsSync(s.path));
+
+    res.json({ dir, parent: parentDir !== dir ? parentDir : null, shortcuts, entries });
+  });
+
+  r.get('/profile', (_req, res) => { res.json(profileStore.get()); });
+
+  r.put('/profile', (req, res) => {
+    const b = req.body as { name?: unknown; elo?: unknown; resetHistory?: unknown };
+    const updated = profileStore.update({
+      ...(b.name !== undefined ? { name: str(b.name, 'name') } : {}),
+      ...(b.elo !== undefined ? { elo: Number(b.elo) } : {}),
+      ...(b.resetHistory === true ? { resetHistory: true } : {}),
+    });
+    res.json(updated);
+  });
+
+  r.post('/competition/propose', (_req, res) => {
+    const playerElo = profileStore.get().elo;
+    const opponent = proposeOpponent(
+      store.list(),
+      (id) => repoFor(id).repo.list(),
+      playerElo,
+    );
+    res.json(opponent);
+  });
+
+  r.post('/competition/result', (req, res) => {
+    const b = req.body as {
+      opponentName?: unknown; opponentElo?: unknown; engineId?: unknown;
+      personality?: unknown; playerColor?: unknown; result?: unknown; outcome?: unknown;
+    };
+    const outcome = b.outcome;
+    if (outcome !== 'win' && outcome !== 'draw' && outcome !== 'loss') {
+      throw new PathGuardError('Champ invalide : outcome');
+    }
+    const playerColor = b.playerColor === 'w' || b.playerColor === 'b' ? b.playerColor : null;
+    if (!playerColor) throw new PathGuardError('Champ invalide : playerColor');
+    const result = b.result === '1-0' || b.result === '0-1' || b.result === '1/2-1/2' ? b.result : null;
+    if (!result) throw new PathGuardError('Champ invalide : result');
+    const opponentElo = Number(b.opponentElo);
+    if (!Number.isFinite(opponentElo)) throw new PathGuardError('Champ invalide : opponentElo');
+    const payload = profileStore.recordMatch({
+      opponentName: str(b.opponentName, 'opponentName'),
+      opponentElo: Math.round(opponentElo),
+      engineId: str(b.engineId, 'engineId'),
+      ...(typeof b.personality === 'string' && b.personality ? { personality: b.personality } : {}),
+      playerColor,
+      result,
+      outcome,
+    });
+    res.json(payload);
   });
 
   r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

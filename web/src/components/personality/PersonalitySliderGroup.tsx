@@ -1,4 +1,5 @@
 import type { PersonalityCatalogItem } from '@rcg/shared';
+import { PathPickerInput } from '../ui/FilePickerModal';
 import { Icon } from '../ui/Icon';
 
 export interface EditorItem extends PersonalityCatalogItem { vars?: string[] }
@@ -46,7 +47,13 @@ export function PersonalitySliderGroup({ items, getValue, onChange, onReset }: P
                     </select>
                   )}
                   {it.type === 'string' && !it.vars && (
-                    <input id={`opt-${it.name}`} className="mono" value={shown} onChange={(e) => onChange(it.name, e.target.value)} />
+                    <PathPickerInput
+                      id={`opt-${it.name}`}
+                      mode={/syzygypath|dir$/i.test(it.name) ? 'dir' : 'file'}
+                      value={shown}
+                      title={`Choisir : ${it.label}`}
+                      onChange={(v) => onChange(it.name, v)}
+                    />
                   )}
                   <button className="icon" disabled={raw === undefined} onClick={() => onReset(it.name)} aria-label={`Réinitialiser ${it.label}`} title="Retirer du fichier (valeur par défaut)"><Icon name="reset" size={14} /></button>
                 </div>

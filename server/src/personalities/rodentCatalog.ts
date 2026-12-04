@@ -130,4 +130,24 @@ const R5: PersonalityCatalogItem[] = [
   text('rodent5', 'Fichiers', 'GuideBook', 'Livre guide', 'Livre guide.'),
 ];
 
-export const RODENT_CATALOG: PersonalityCatalogItem[] = [...R4, ...R5];
+const SF: PersonalityCatalogItem[] = [
+  ...spin('stockfish', 'Performance', [
+    ['Threads', 'Threads CPU', 'Nombre de cœurs utilisés pour la recherche.', 1, 1024, '1'],
+    ['Hash', 'Mémoire Hash (Mo)', 'Taille de la table de transposition en mégaoctets.', 1, 33554432, '16'],
+    ['Move Overhead', 'Marge de temps (ms)', 'Temps réservé par coup pour éviter les pertes au temps.', 0, 5000, '10'],
+    ['Slow Mover', 'Rythme de jeu (%)', 'Vitesse d\'utilisation de la pendule (100 = normal).', 10, 1000, '100'],
+  ]),
+  ...spin('stockfish', 'Force de jeu', [
+    ['Skill Level', 'Niveau (Skill Level)', 'Niveau de jeu global (0 = très faible, 20 = maximal).', 0, 20, '20'],
+    ['UCI_Elo', 'Elo cible', 'Force cible quand UCI_LimitStrength est actif (1320–3190).', 1320, 3190, '1320'],
+  ]),
+  check('stockfish', 'Force de jeu', 'UCI_LimitStrength', 'Limiter la force (Elo)', 'Active la limitation de force selon UCI_Elo.', 'false'),
+  check('stockfish', 'Analyse & affichage', 'UCI_ShowWDL', 'Afficher WDL', 'Émet les probabilités Gain / Nulle / Perte dans les infos.', 'false'),
+  check('stockfish', 'Analyse & affichage', 'Ponder', 'Réflexion continue (Ponder)', 'Réfléchit sur le temps de l\'adversaire.', 'false'),
+  check('stockfish', 'Variantes & tables', 'UCI_Chess960', 'Échecs 960 (Fischer)', 'Active les règles de roque Chess960.', 'false'),
+  text('stockfish', 'Variantes & tables', 'SyzygyPath', 'Tables Syzygy', 'Chemins vers les tables de finales Syzygy (séparés par :).'),
+  text('stockfish', 'Variantes & tables', 'EvalFile', 'Réseau NNUE principal', 'Nom ou chemin du fichier NNUE principal.'),
+  text('stockfish', 'Variantes & tables', 'EvalFileSmall', 'Réseau NNUE secondaire', 'Nom ou chemin du petit fichier NNUE.'),
+];
+
+export const RODENT_CATALOG: PersonalityCatalogItem[] = [...R4, ...R5, ...SF];

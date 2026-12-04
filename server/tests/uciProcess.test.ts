@@ -21,9 +21,9 @@ describe('uciParser', () => {
       option: { name: 'Nalimov Path', default: '<empty>' },
     });
   });
-  it('parse info multipv/score/pv', () => {
-    const l = parseUciLine('info depth 12 seldepth 18 multipv 2 score mate -3 nodes 5000 nps 250000 time 20 pv e2e4 e7e5');
-    expect(l).toEqual({ kind: 'info', info: { depth: 12, seldepth: 18, multipv: 2, score: { kind: 'mate', value: -3 }, nodes: 5000, nps: 250000, timeMs: 20, pv: ['e2e4', 'e7e5'] } });
+  it('parse info multipv/score/wdl/pv', () => {
+    const l = parseUciLine('info depth 12 seldepth 18 multipv 2 score mate -3 wdl 520 450 30 nodes 5000 nps 250000 time 20 pv e2e4 e7e5');
+    expect(l).toEqual({ kind: 'info', info: { depth: 12, seldepth: 18, multipv: 2, score: { kind: 'mate', value: -3 }, wdl: [520, 450, 30], nodes: 5000, nps: 250000, timeMs: 20, pv: ['e2e4', 'e7e5'] } });
   });
   it('parse bestmove', () => {
     expect(parseUciLine('bestmove e2e4 ponder e7e5')).toEqual({ kind: 'bestmove', move: 'e2e4', ponder: 'e7e5' });

@@ -86,7 +86,7 @@ export function ChessBoard2D(p: BoardViewProps) {
         aria-label="Échiquier"
         style={{ touchAction: 'none', cursor: p.interactive ? 'pointer' : 'default' }}
       >
-        <PieceDefs />
+        <PieceDefs styleId={p.pieceStyleId} />
         {Array.from({ length: 64 }, (_, i) => {
           const x = i % 8, y = Math.floor(i / 8);
           const sq = xyToSquare(x, y, p.orientation) as string;
@@ -111,7 +111,7 @@ export function ChessBoard2D(p: BoardViewProps) {
         {pieces.map((pc) => {
           if (drag?.moved && drag.from === pc.square) return null;
           const { x, y } = squareToXY(pc.square, p.orientation);
-          return <PieceSprite2D key={`${pc.square}${pc.type}${pc.color}`} type={pc.type} color={pc.color} x={x} y={y} />;
+          return <PieceSprite2D key={`${pc.square}${pc.type}${pc.color}`} type={pc.type} color={pc.color} x={x} y={y} styleId={p.pieceStyleId} />;
         })}
         {[...targets].map((sq) => {
           const { x, y } = squareToXY(sq, p.orientation);
@@ -122,10 +122,10 @@ export function ChessBoard2D(p: BoardViewProps) {
         })}
         <BoardArrowsOverlay arrows={p.arrows} orientation={p.orientation} />
         {drag?.moved && byPiece.get(drag.from) && (
-          <PieceSprite2D type={(byPiece.get(drag.from) as { type: 'p' }).type} color={(byPiece.get(drag.from) as { color: 'w' }).color} x={drag.x - 0.5} y={drag.y - 0.5} dragging />
+          <PieceSprite2D type={(byPiece.get(drag.from) as { type: 'p' }).type} color={(byPiece.get(drag.from) as { color: 'w' }).color} x={drag.x - 0.5} y={drag.y - 0.5} dragging styleId={p.pieceStyleId} />
         )}
       </svg>
-      {promo && <PromotionModal color={p.humanSide ?? 'w'} onPick={finishPromotion} onCancel={() => setPromo(null)} />}
+      {promo && <PromotionModal color={p.humanSide ?? 'w'} pieceStyleId={p.pieceStyleId} onPick={finishPromotion} onCancel={() => setPromo(null)} />}
     </div>
   );
 }

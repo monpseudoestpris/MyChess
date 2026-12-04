@@ -1,23 +1,23 @@
 # HANDOFF
 
 ## 1. Aperçu du Projet
-GUI d'échecs locale (Node/React/Three.js) pour moteurs UCI Rodent IV/V : éditeur de personnalités, 2D/3D, plateaux extensibles. Voir README.md.
+GUI d'échecs locale (Node/React/Three.js) pour moteurs UCI (Stockfish, Rodent IV/V, générique) : éditeur de personnalités par dialecte, options UCI, 2D/3D (9 échiquiers & 7 styles de pièces), mode Aléatoire, mode Compétition Elo et mode Conseil. Voir README.md.
 
 ## 2. Santé de Référence
-typecheck vert, 17 tests serveur + 10 web verts, build web OK. Parcours navigateur validé (ajout moteur, partie, 3D, analyse, studio) avec le moteur de démo.
+`npm run typecheck`, `npm test` (27 serveur + 23 web) et `npm run build` verts.
 
 ## 3. Plan Actif
-plan/2026-12-04/rodent-chess-gui.md (T0–T3b faites, T4 finition restante)
+Aucun (derniers terminés : `plan/2026-12-04/board-and-piece-styles.md`, `plan/2026-12-04/port-competition-advisor.md`).
 
 ## 4. Travaux Ponctuels Récents
-Aucun.
+- Ajout de 6 nouveaux thèmes d'échiquiers (9 au total) et d'un registre de 7 styles de pièces (`PieceStyleDefinition`) en 2D & 3D, avec sélecteur « Pièces » et persistance `localStorage` sûre.
+- Portage complet du mode **Compétition** (`data/profile.json`, Elo FIDE, matchmaking) et du mode **Conseil** (`AdvisorPanel`, détection auto Stockfish) dans `/home/chabert/Projets/mychess`, et suppression de `scratch/rodent-chess-gui`.
+- Support Stockfish (`stockfish`, options persistées, force `UCI_Elo`/`Skill Level`, WDL), personnalités isolées par dialecte et `FilePickerModal` préservés.
 
 ## 5. Risques & Blocages Connus
-- Jamais testé avec de vrais binaires Rodent IV/V : le format exact des personnalités et le catalogue sont à valider.
-- Dev : backend et Vite doivent tourner dans le même environnement réseau (sinon proxy 500).
-- Port 3001 occupé sur la machine : backend sur 3101.
-- Annuler un coup ne restaure pas la pendule.
-- Visuel refait (T5) : pièces 2D SVG dérivées des profils 3D, UI encre/laiton. Polices = pile serif système (pas de webfont) ; bundle web >500 Ko.
+- Aucun binaire Stockfish ni Rodent IV/V présent sur la machine de dev : validation faite via tests automatisés (faux moteur UCI).
+- Si le serveur backend tourne déjà sur le port 3101, redémarrer `mychess` (`./launch.sh` ou `npm run dev`) pour charger les nouvelles routes `/api/profile`, `/api/competition/*` et `/api/engines/detect-stockfish`.
+- Annuler un coup ne restaure pas la pendule (hors mode Compétition où l'annulation est désactivée).
 
 ## 6. Prochaine Action Immédiate
-Tester avec vos binaires Rodent IV/V, corriger le catalogue/format, puis validation visuelle par l utilisateur.
+Tester les nouveaux styles de plateaux et de pièces (2D & 3D) ainsi que le mode Compétition dans le navigateur.

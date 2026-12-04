@@ -22,9 +22,10 @@ Options serveur : `tsx src/index.ts --port 3101 --data <dossier>` (par défaut `
 
 ## Brancher vos moteurs
 
-1. Ouvrir **⚙ Moteurs**, saisir le chemin **absolu** du binaire (Rodent IV, Rodent V, autre UCI), choisir le type.
-2. Rodent V : cocher `alloptions` pour exposer tous les paramètres. Cliquer **Tester** pour voir l'identité et les options.
-3. Le dossier `personalities/` est détecté à côté du binaire (sinon le renseigner).
+1. Ouvrir **⚙ Moteurs**, saisir le chemin **absolu** du binaire (Stockfish, Rodent IV, Rodent V, autre UCI), choisir le type (auto-détecté au test).
+2. Stockfish : après **Tester**, régler les options par défaut (`Threads`, `Hash`, `UCI_ShowWDL`, `SyzygyPath`…) puis **Enregistrer les options** ; en partie, choisir la force (maximale, `UCI_Elo` ou `Skill Level`).
+3. Rodent V : cocher `alloptions` pour exposer tous les paramètres. Cliquer **Tester** pour voir l'identité et les options.
+4. Le dossier `personalities/` est détecté à côté du binaire (sinon le renseigner, inutile pour Stockfish).
 
 Un moteur de démonstration (coups aléatoires) est fourni : `tools/random-engine.sh`.
 

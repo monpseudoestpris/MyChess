@@ -143,9 +143,9 @@ export function PersonalityStudio({ engines, onUse }: Props) {
                 </div>
                 <div className="row wrap">
                   <label className="field-inline"><span>Enregistrer dans</span>
-                    <select value={target} onChange={(e) => setTarget(e.target.value as 'app' | 'engine')}>
+                    <select value={engine?.dialect === 'stockfish' ? 'app' : target} onChange={(e) => setTarget(e.target.value as 'app' | 'engine')}>
                       <option value="app">Dossier de l'application</option>
-                      <option value="engine">Dossier du moteur</option>
+                      {engine?.dialect !== 'stockfish' && <option value="engine">Dossier du moteur</option>}
                     </select>
                   </label>
                   <button className="primary" disabled={!dirty && target === current.origin} onClick={() => save(current.fileName, target, text)}>

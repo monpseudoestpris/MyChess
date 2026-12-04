@@ -13,7 +13,7 @@ const walnutMaple: BoardThemeDefinition = {
     lightSquareMaterial: { kind: 'wood', base: '#e6cf9f', accent: '#c9a96a', roughness: 0.55, metalness: 0 },
     darkSquareMaterial: { kind: 'wood', base: '#8a5a34', accent: '#5e3a1e', roughness: 0.55, metalness: 0 },
     frameMaterial: { kind: 'wood', base: '#4a2f1b', accent: '#2f1c0f', roughness: 0.6, metalness: 0 },
-    whitePieceMaterial: { kind: 'wood', base: '#efe0bd', accent: '#d8c28f', roughness: 0.4, metalness: 0 },
+    whitePieceMaterial: { kind: 'metal', base: '#e4ddd0', accent: '#b8af9e', roughness: 0.24, metalness: 0.82 },
     blackPieceMaterial: { kind: 'wood', base: '#3a2416', accent: '#241409', roughness: 0.4, metalness: 0 },
     lightingPreset: 'studio-warm', environmentBg: '#1c1510', boardBevelHeight: 0.35,
   },
@@ -32,7 +32,7 @@ const tournamentMarble: BoardThemeDefinition = {
     lightSquareMaterial: { kind: 'marble', base: '#cfd5cc', accent: '#aeb6ab', roughness: 0.25, metalness: 0.05 },
     darkSquareMaterial: { kind: 'marble', base: '#4f7a62', accent: '#2f4d3c', roughness: 0.25, metalness: 0.05 },
     frameMaterial: { kind: 'marble', base: '#26352c', accent: '#16211a', roughness: 0.3, metalness: 0.05 },
-    whitePieceMaterial: { kind: 'marble', base: '#d9d2bf', accent: '#bdb4a0', roughness: 0.2, metalness: 0.05 },
+    whitePieceMaterial: { kind: 'metal', base: '#dce3ea', accent: '#a8b4c0', roughness: 0.22, metalness: 0.85 },
     blackPieceMaterial: { kind: 'marble', base: '#1f2a24', accent: '#101814', roughness: 0.2, metalness: 0.1 },
     lightingPreset: 'tournament-crisp', environmentBg: '#222c2e', boardBevelHeight: 0.3,
   },
@@ -51,9 +51,123 @@ const slateBrass: BoardThemeDefinition = {
     lightSquareMaterial: { kind: 'slate', base: '#8d96a0', accent: '#6f7881', roughness: 0.7, metalness: 0.05 },
     darkSquareMaterial: { kind: 'slate', base: '#353c44', accent: '#22272d', roughness: 0.7, metalness: 0.05 },
     frameMaterial: { kind: 'metal', base: '#b08d3c', accent: '#8a6c24', roughness: 0.35, metalness: 0.85 },
-    whitePieceMaterial: { kind: 'metal', base: '#e8d9a8', accent: '#cdb877', roughness: 0.3, metalness: 0.7 },
+    whitePieceMaterial: { kind: 'metal', base: '#e8d9a8', accent: '#c5b070', roughness: 0.25, metalness: 0.82 },
     blackPieceMaterial: { kind: 'plain', base: '#16181b', roughness: 0.28, metalness: 0.35 },
     lightingPreset: 'slate-dramatic', environmentBg: '#0b0d10', boardBevelHeight: 0.3,
+  },
+};
+
+const mahoganyIvory: BoardThemeDefinition = {
+  id: 'mahogany-ivory',
+  name: 'Acajou & Ivoire',
+  description: 'Bois rouge profond et ivoire crème, ambiance club.',
+  palette2d: {
+    lightSquare: '#f2e6cf', darkSquare: '#7c3428', frameBg: '#3a1410',
+    coordLight: '#7c3428', coordDark: '#f2e6cf',
+    lastMoveHighlight: 'rgba(250, 204, 21, 0.45)', legalMoveDot: 'rgba(30, 10, 8, 0.38)', checkHighlight: 'rgba(239, 68, 68, 0.7)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'wood', base: '#efe1c6', accent: '#d6be96', roughness: 0.48, metalness: 0 },
+    darkSquareMaterial: { kind: 'wood', base: '#752d22', accent: '#4a1811', roughness: 0.45, metalness: 0 },
+    frameMaterial: { kind: 'wood', base: '#3d1510', accent: '#220a07', roughness: 0.5, metalness: 0 },
+    whitePieceMaterial: { kind: 'plain', base: '#f3ead8', roughness: 0.28, metalness: 0.05 },
+    blackPieceMaterial: { kind: 'wood', base: '#2b120d', accent: '#160805', roughness: 0.35, metalness: 0 },
+    lightingPreset: 'studio-warm', environmentBg: '#190e0c', boardBevelHeight: 0.35,
+  },
+};
+
+const tournamentGreen: BoardThemeDefinition = {
+  id: 'tournament-green',
+  name: 'Tournoi FIDE',
+  description: 'Vert émeraude mat et crème, lisibilité maximale.',
+  palette2d: {
+    lightSquare: '#eeeed2', darkSquare: '#769656', frameBg: '#2b3a22',
+    coordLight: '#769656', coordDark: '#eeeed2',
+    lastMoveHighlight: 'rgba(246, 246, 105, 0.6)', legalMoveDot: 'rgba(20, 35, 15, 0.35)', checkHighlight: 'rgba(220, 38, 38, 0.65)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'plain', base: '#ececd0', roughness: 0.65, metalness: 0 },
+    darkSquareMaterial: { kind: 'plain', base: '#6f8f50', roughness: 0.65, metalness: 0 },
+    frameMaterial: { kind: 'wood', base: '#2d3b24', accent: '#1b2615', roughness: 0.6, metalness: 0 },
+    whitePieceMaterial: { kind: 'plain', base: '#f4f2ea', roughness: 0.35, metalness: 0 },
+    blackPieceMaterial: { kind: 'plain', base: '#222620', roughness: 0.35, metalness: 0 },
+    lightingPreset: 'tournament-crisp', environmentBg: '#141c14', boardBevelHeight: 0.25,
+  },
+};
+
+const oceanCobalt: BoardThemeDefinition = {
+  id: 'ocean-cobalt',
+  name: 'Océan & Cobalt',
+  description: 'Bleu ardoise profond et brume claire, style moderne.',
+  palette2d: {
+    lightSquare: '#dee3e6', darkSquare: '#5e819d', frameBg: '#1c2b3a',
+    coordLight: '#5e819d', coordDark: '#dee3e6',
+    lastMoveHighlight: 'rgba(56, 189, 248, 0.45)', legalMoveDot: 'rgba(15, 35, 55, 0.35)', checkHighlight: 'rgba(239, 68, 68, 0.7)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'slate', base: '#d9e0e6', accent: '#bcc6cf', roughness: 0.45, metalness: 0.05 },
+    darkSquareMaterial: { kind: 'slate', base: '#4d7190', accent: '#335069', roughness: 0.45, metalness: 0.08 },
+    frameMaterial: { kind: 'slate', base: '#1a2938', accent: '#0f1a24', roughness: 0.5, metalness: 0.1 },
+    whitePieceMaterial: { kind: 'metal', base: '#e6edf5', accent: '#b7c6d6', roughness: 0.24, metalness: 0.75 },
+    blackPieceMaterial: { kind: 'slate', base: '#182433', accent: '#0d1520', roughness: 0.3, metalness: 0.2 },
+    lightingPreset: 'tournament-crisp', environmentBg: '#0d1620', boardBevelHeight: 0.3,
+  },
+};
+
+const emeraldOak: BoardThemeDefinition = {
+  id: 'emerald-oak',
+  name: 'Chêne & Émeraude',
+  description: 'Bois blond naturel et vert forêt profond.',
+  palette2d: {
+    lightSquare: '#e6d8b8', darkSquare: '#2f604b', frameBg: '#183328',
+    coordLight: '#2f604b', coordDark: '#e6d8b8',
+    lastMoveHighlight: 'rgba(250, 204, 21, 0.45)', legalMoveDot: 'rgba(12, 34, 24, 0.4)', checkHighlight: 'rgba(220, 38, 38, 0.65)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'wood', base: '#e2d2ae', accent: '#c4af82', roughness: 0.55, metalness: 0 },
+    darkSquareMaterial: { kind: 'wood', base: '#2c5c47', accent: '#1c3e2f', roughness: 0.5, metalness: 0 },
+    frameMaterial: { kind: 'wood', base: '#193529', accent: '#0e2119', roughness: 0.55, metalness: 0 },
+    whitePieceMaterial: { kind: 'wood', base: '#ede0c2', accent: '#d2be94', roughness: 0.4, metalness: 0 },
+    blackPieceMaterial: { kind: 'wood', base: '#1a2b23', accent: '#0d1813', roughness: 0.38, metalness: 0 },
+    lightingPreset: 'studio-warm', environmentBg: '#0f1a15', boardBevelHeight: 0.32,
+  },
+};
+
+const obsidianGold: BoardThemeDefinition = {
+  id: 'obsidian-gold',
+  name: 'Obsidienne & Or',
+  description: 'Marbre fumé sombre, noir volcanique et cadre doré.',
+  palette2d: {
+    lightSquare: '#6f6c66', darkSquare: '#282624', frameBg: '#141312',
+    coordLight: '#282624', coordDark: '#c9a24a',
+    lastMoveHighlight: 'rgba(201, 162, 74, 0.52)', legalMoveDot: 'rgba(232, 198, 112, 0.6)', checkHighlight: 'rgba(239, 68, 68, 0.72)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'marble', base: '#75716b', accent: '#59554f', roughness: 0.25, metalness: 0.1 },
+    darkSquareMaterial: { kind: 'marble', base: '#22201e', accent: '#121110', roughness: 0.22, metalness: 0.15 },
+    frameMaterial: { kind: 'metal', base: '#c49b3e', accent: '#8e6d22', roughness: 0.28, metalness: 0.88 },
+    whitePieceMaterial: { kind: 'metal', base: '#e9cf86', accent: '#c09e48', roughness: 0.22, metalness: 0.88 },
+    blackPieceMaterial: { kind: 'marble', base: '#161514', accent: '#090808', roughness: 0.18, metalness: 0.25 },
+    lightingPreset: 'slate-dramatic', environmentBg: '#090807', boardBevelHeight: 0.34,
+  },
+};
+
+const cherrySand: BoardThemeDefinition = {
+  id: 'cherry-sand',
+  name: 'Cerisier & Sable',
+  description: 'Tons chauds cuivrés et sable doux.',
+  palette2d: {
+    lightSquare: '#f4e3ce', darkSquare: '#b86b52', frameBg: '#52291e',
+    coordLight: '#b86b52', coordDark: '#f4e3ce',
+    lastMoveHighlight: 'rgba(251, 191, 36, 0.48)', legalMoveDot: 'rgba(55, 22, 14, 0.35)', checkHighlight: 'rgba(220, 38, 38, 0.65)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'wood', base: '#f0dec6', accent: '#d8be9e', roughness: 0.52, metalness: 0 },
+    darkSquareMaterial: { kind: 'wood', base: '#b0644b', accent: '#854531', roughness: 0.5, metalness: 0 },
+    frameMaterial: { kind: 'wood', base: '#542a1e', accent: '#361810', roughness: 0.55, metalness: 0 },
+    whitePieceMaterial: { kind: 'wood', base: '#f4e8d6', accent: '#d6c1a3', roughness: 0.38, metalness: 0 },
+    blackPieceMaterial: { kind: 'wood', base: '#3d1d15', accent: '#240f0a', roughness: 0.38, metalness: 0 },
+    lightingPreset: 'studio-warm', environmentBg: '#1d120f', boardBevelHeight: 0.32,
   },
 };
 
@@ -70,4 +184,14 @@ export function getBoardTheme(id: string): BoardThemeDefinition {
   return registry.get(id) ?? (registry.get('walnut-maple') as BoardThemeDefinition);
 }
 
-[walnutMaple, tournamentMarble, slateBrass].forEach(registerBoardTheme);
+[
+  walnutMaple,
+  tournamentMarble,
+  slateBrass,
+  mahoganyIvory,
+  tournamentGreen,
+  oceanCobalt,
+  emeraldOak,
+  obsidianGold,
+  cherrySand,
+].forEach(registerBoardTheme);

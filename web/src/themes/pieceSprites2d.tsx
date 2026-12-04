@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type { PieceColor, PieceType } from '@rcg/shared';
 import { sprite2dParts, type Sprite2dParts } from './pieceProfiles';
+import { getPieceStyle } from './pieceStyles';
 
 const cache = new Map<PieceType, Sprite2dParts>();
 const parts = (t: PieceType): Sprite2dParts => {
@@ -10,43 +11,55 @@ const parts = (t: PieceType): Sprite2dParts => {
 };
 
 /** Dégradés partagés : à placer une fois dans chaque <svg> qui affiche des pièces. */
-export function PieceDefs() {
+export function PieceDefs({ styleId, idPrefix = '' }: { styleId?: string; idPrefix?: string }) {
+  const pal = getPieceStyle(styleId).palette2d;
+  const [w0, w1, w2] = pal.whiteGradient;
+  const [b0, b1, b2] = pal.blackGradient;
   return (
     <defs>
-      <linearGradient id="pg-w" x1="0" x2="1" y1="0" y2="0.15">
-        <stop offset="0" stopColor="#ffffff" />
-        <stop offset="0.42" stopColor="#f2e8d2" />
-        <stop offset="1" stopColor="#ae9d78" />
+      <linearGradient id={`${idPrefix}pg-w`} x1="0" x2="1" y1="0" y2="0.15">
+        <stop offset="0" stopColor={w0} />
+        <stop offset="0.42" stopColor={w1} />
+        <stop offset="1" stopColor={w2} />
       </linearGradient>
-      <linearGradient id="pg-b" x1="0" x2="1" y1="0" y2="0.15">
-        <stop offset="0" stopColor="#6a635b" />
-        <stop offset="0.4" stopColor="#2a2521" />
-        <stop offset="1" stopColor="#060504" />
+      <linearGradient id={`${idPrefix}pg-b`} x1="0" x2="1" y1="0" y2="0.15">
+        <stop offset="0" stopColor={b0} />
+        <stop offset="0.4" stopColor={b1} />
+        <stop offset="1" stopColor={b2} />
       </linearGradient>
-      <filter id="pg-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <filter id={`${idPrefix}pg-shadow`} x="-30%" y="-30%" width="160%" height="160%">
         <feDropShadow dx="0" dy="0.025" stdDeviation="0.02" floodColor="#000" floodOpacity="0.45" />
       </filter>
     </defs>
   );
 }
 
-interface Props { type: PieceType; color: PieceColor; x: number; y: number; dragging?: boolean }
+interface Props {
+  type: PieceType;
+  color: PieceColor;
+  x: number;
+  y: number;
+  dragging?: boolean;
+  styleId?: string;
+  idPrefix?: string;
+}
 
 /** Pièce 2D vectorielle (Staunton). Coordonnées (x, y) en unités de case. */
-export const PieceSprite2D = memo(function PieceSprite2D({ type, color, x, y, dragging }: Props) {
+export const PieceSprite2D = memo(function PieceSprite2D({ type, color, x, y, dragging, styleId, idPrefix = '' }: Props) {
   const p = parts(type);
+  const pal = getPieceStyle(styleId).palette2d;
   const white = color === 'w';
-  const fill = white ? 'url(#pg-w)' : 'url(#pg-b)';
-  const stroke = white ? '#3b2f1f' : '#000000';
-  const accent = white ? '#3b2f1f' : '#d8cfbd';
+  const fill = white ? `url(#${idPrefix}pg-w)` : `url(#${idPrefix}pg-b)`;
+  const stroke = white ? pal.whiteStroke : pal.blackStroke;
+  const accent = white ? pal.whiteAccent : pal.blackAccent;
   return (
     <g
       transform={`translate(${x} ${y})`}
-      filter={dragging ? undefined : 'url(#pg-shadow)'}
+      filter={dragging || !pal.shadow ? undefined : `url(#${idPrefix}pg-shadow)`}
       style={{ pointerEvents: 'none' }}
       strokeLinejoin="round"
     >
-      <g fill={fill} stroke={stroke} strokeWidth={0.014}>
+      <g fill={fill} stroke={stroke} strokeWidth={pal.strokeWidth}>
         {p.paths.map((d, i) => <path key={i} d={d} />)}
         {p.circles.map((c, i) => <circle key={i} cx={c.cx} cy={c.cy} r={c.r} />)}
       </g>

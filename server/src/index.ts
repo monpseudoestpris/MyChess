@@ -3,15 +3,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { EngineStore } from './storage/engineStore';
+import { ProfileStore } from './storage/profileStore';
+import { migrateLegacyAppPersonalities } from './personalities/personalityRepository';
 import { createApiRouter, localOnly } from './routes/apiRouter';
 import { attachWebSocket } from './ws/wsServer';
 
 export function createServer(dataDir: string): http.Server {
   const store = new EngineStore(path.join(dataDir, 'engines.json'));
+  const profileStore = new ProfileStore(path.join(dataDir, 'profile.json'));
   const app = express();
   app.disable('x-powered-by');
   const personalitiesDir = path.join(dataDir, 'personalities');
-  app.use('/api', localOnly, createApiRouter(store, personalitiesDir));
+  migrateLegacyAppPersonalities(personalitiesDir);
+  app.use('/api', localOnly, createApiRouter(store, personalitiesDir, profileStore));
   const server = http.createServer(app);
   attachWebSocket(server, store, personalitiesDir);
   return server;

@@ -18,6 +18,7 @@ rl.on('line', (line) => {
     out('option name OwnAttack type spin default 100 min 0 max 500');
     out('option name OppAttack type spin default 100 min 0 max 500');
     out('option name UCI_LimitStrength type check default false');
+    out('option name UCI_Elo type spin default 1500 min 800 max 2800');
     out('uciok');
   } else if (cmd === 'isready') out('readyok');
   else if (cmd === 'ucinewgame') chess = new Chess();

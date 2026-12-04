@@ -4,7 +4,7 @@ import type { ClientMessage, ServerMessage } from '@rcg/shared';
 import { EngineOrchestrator } from '../match/engineOrchestrator';
 import type { EngineStore } from '../storage/engineStore';
 import { isLocalRequest } from '../routes/apiRouter';
-import { PersonalityRepository } from '../personalities/personalityRepository';
+import { createEnginePersonalityRepo } from '../personalities/personalityRepository';
 import { parsePersonality } from "@rcg/shared";
 
 const MAX_PAYLOAD = 64 * 1024;
@@ -18,7 +18,7 @@ export function attachWebSocket(server: Server, store: EngineStore, appPersonali
     const send = (m: ServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
     const orch = new EngineOrchestrator((id) => store.get(id), send, (cfg, file) => {
       const engineDir = store.personalitiesDirFor(cfg);
-      const repo = new PersonalityRepository({ ...(engineDir ? { engineDir } : {}), appDir: appPersonalitiesDir });
+      const repo = createEnginePersonalityRepo(appPersonalitiesDir, cfg, engineDir);
       const out: Array<[string, string]> = [];
       for (const l of parsePersonality(repo.read(file)).lines) if (l.kind === 'option') out.push([l.name, l.value]);
       return out;

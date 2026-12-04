@@ -40,6 +40,7 @@ export function AnalysisPanel(p: Props) {
           <li key={k}>
             <span className="score mono">{formatScore(l.score ?? null, l.turn)}</span>
             <span className="depth mono muted">d{l.depth ?? '?'}</span>
+            {l.wdl && <span className="muted small mono" title="Gain / Nulle / Perte">{Math.round(l.wdl[0] / 10)}/{Math.round(l.wdl[1] / 10)}/{Math.round(l.wdl[2] / 10)}%</span>}
             <span className="pv mono">{pvToSan(l.fen, l.pv ?? [], 7).join(' ')}</span>
           </li>
         ))}

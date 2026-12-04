@@ -36,3 +36,27 @@ export interface BoardThemeDefinition {
     boardBevelHeight: number;
   };
 }
+
+export interface PieceStylePalette2d {
+  /** 3 stops de dégradé [clair, milieu, ombre] pour les pièces blanches */
+  whiteGradient: [string, string, string];
+  /** 3 stops de dégradé [clair, milieu, ombre] pour les pièces noires */
+  blackGradient: [string, string, string];
+  whiteStroke: string;
+  blackStroke: string;
+  whiteAccent: string;
+  blackAccent: string;
+  strokeWidth: number;
+  shadow: boolean;
+}
+
+export interface PieceStyleDefinition {
+  id: string;
+  name: string;
+  description: string;
+  palette2d: PieceStylePalette2d;
+  scene3d: {
+    whitePieceMaterial: SurfaceMaterialSpec;
+    blackPieceMaterial: SurfaceMaterialSpec;
+  };
+}

@@ -1,5 +1,5 @@
-export type EngineDialect = 'rodent4' | 'rodent5' | 'generic-uci';
-export type EngineRole = 'white' | 'black' | 'analyzer';
+export type EngineDialect = 'rodent4' | 'rodent5' | 'stockfish' | 'generic-uci';
+export type EngineRole = 'white' | 'black' | 'analyzer' | 'advisor';
 
 export interface EngineConfig {
   id: string;
@@ -11,6 +11,8 @@ export interface EngineConfig {
   dialect: EngineDialect;
   /** Rodent V: lance le moteur avec l'argument `alloptions` */
   allOptions?: boolean;
+  /** Options UCI par défaut appliquées à chaque démarrage (ex. Threads, Hash, UCI_ShowWDL) */
+  options?: Record<string, string>;
 }
 
 export type UciOptionType = 'check' | 'spin' | 'combo' | 'button' | 'string';
@@ -35,6 +37,7 @@ export interface UciInfoLine {
   seldepth?: number;
   multipv?: number;
   score?: UciScore;
+  wdl?: [number, number, number];
   nodes?: number;
   nps?: number;
   timeMs?: number;

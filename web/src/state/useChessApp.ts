@@ -19,6 +19,10 @@ export interface SideConfig {
   displayName?: string;
   /** Force imposée (UCI_LimitStrength + UCI_Elo) */
   elo?: number;
+  /** Force cible best-effort (mode compétition) */
+  targetElo?: number;
+  /** Niveau Stockfish (Skill Level 0–20) */
+  skillLevel?: number;
 }
 
 export interface RandomSetup {
@@ -40,6 +44,7 @@ export interface GameSettings {
 }
 export interface LogLine { role: EngineRole; direction: 'in' | 'out'; line: string }
 export interface AnalysisLine extends UciInfoLine { fen: string; turn: 'w' | 'b' }
+export interface AdvisorHint { fen: string; turn: 'w' | 'b'; move: string; score?: UciScore; pv?: string[] }
 
 export type Phase = 'idle' | 'starting' | 'running' | 'paused' | 'over';
 
@@ -69,6 +74,10 @@ export function useChessApp() {
   const [engineScore, setEngineScore] = useState<{ score: UciScore; turn: 'w' | 'b' } | null>(null);
   const [orientation, setOrientation] = useState<'w' | 'b'>('w');
   const [random, setRandom] = useState<RandomSetup>({ opp: null, elo: 1600, side: 'r', archetype: 'any', played: false });
+  const [advisorEngineId, setAdvisorEngineId] = useState<string | null>(null);
+  const [advisorAuto, setAdvisorAuto] = useState(false);
+  const [advisorLoading, setAdvisorLoading] = useState(false);
+  const [advisorHint, setAdvisorHint] = useState<AdvisorHint | null>(null);
 
   const gameRef = useRef(game); gameRef.current = game;
   const phaseRef = useRef(phase); phaseRef.current = phase;
@@ -76,6 +85,9 @@ export function useChessApp() {
   const clockRef = useRef(clock); clockRef.current = clock;
   const thinkingRef = useRef<EngineRole | null>(null);
   const analyzerReady = useRef(false);
+  const advisorStartedIdRef = useRef<string | null>(null);
+  const advisorPendingGoRef = useRef(false);
+  const advisorReqRef = useRef<{ fen: string; turn: 'w' | 'b'; score?: UciScore; pv?: string[] } | null>(null);
   const ws = useMemo(() => new WsClient(), []);
 
   const setGame = useCallback((g: GameState) => { gameRef.current = g; setGameState(g); }, []);
@@ -83,7 +95,15 @@ export function useChessApp() {
   const usesClock = settings.baseMin > 0;
 
   const refreshEngines = useCallback(async () => {
-    try { setEngines(await api.listEngines()); } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); }
+    try {
+      const list = await api.listEngines();
+      setEngines(list);
+      setAdvisorEngineId((cur) => {
+        if (cur && list.some((e) => e.id === cur)) return cur;
+        const sf = list.find((e) => e.dialect === 'stockfish' || /stockfish/i.test(e.name) || /stockfish/i.test(e.binaryPath));
+        return sf?.id ?? list[0]?.id ?? null;
+      });
+    } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); }
   }, []);
 
   // ---- application d'un coup (humain ou moteur) ----
@@ -110,18 +130,27 @@ export function useChessApp() {
   // ---- WebSocket ----
   useEffect(() => {
     ws.connect();
-    void refreshEngines();
+    void api.detectStockfish().catch(() => ({ found: false })).finally(() => { void refreshEngines(); });
     const off = ws.subscribe((m: ServerMessage) => {
       switch (m.type) {
         case 'engine.ready':
           if (m.role === 'analyzer') analyzerReady.current = true;
+          if (m.role === 'advisor' && advisorPendingGoRef.current) {
+            advisorPendingGoRef.current = false;
+            const g = gameRef.current;
+            ws.send({ type: 'engine.go', role: 'advisor', fen: g.startFen, moves: uciMoves(g), go: { movetime: 1000 } });
+          }
           setReady((r) => new Set(r).add(m.role));
           break;
         case 'engine.exit':
           if (m.role === 'analyzer') analyzerReady.current = false;
+          if (m.role === 'advisor') { advisorStartedIdRef.current = null; advisorPendingGoRef.current = false; setAdvisorLoading(false); }
           setReady((r) => { const n = new Set(r); n.delete(m.role); return n; });
           break;
-        case 'engine.error': setError(`${m.role}: ${m.message}`); break;
+        case 'engine.error':
+          if (m.role === 'advisor') { advisorPendingGoRef.current = false; setAdvisorLoading(false); }
+          setError(`${m.role}: ${m.message}`);
+          break;
         case 'engine.log':
           setLog((l) => (l.length >= MAX_LOG ? l.slice(-MAX_LOG + 1) : l).concat({ role: m.role, direction: m.direction, line: m.line }));
           break;
@@ -130,12 +159,31 @@ export function useChessApp() {
           if (m.role === 'analyzer') {
             const mpv = m.info.multipv ?? 1;
             setLines((prev) => ({ ...prev, [mpv]: { ...m.info, fen: fenAt(g), turn: turnAt(g) } }));
+          } else if (m.role === 'advisor') {
+            if ((m.info.multipv ?? 1) === 1 && advisorReqRef.current && advisorReqRef.current.fen === fenAt(g)) {
+              if (m.info.score) advisorReqRef.current.score = m.info.score;
+              if (m.info.pv) advisorReqRef.current.pv = m.info.pv;
+            }
           } else if (m.info.score) {
             setEngineScore({ score: m.info.score, turn: m.role === 'white' ? 'w' : 'b' });
           }
           break;
         }
         case 'engine.bestmove': {
+          if (m.role === 'advisor') {
+            setAdvisorLoading(false);
+            const req = advisorReqRef.current;
+            if (req && req.fen === fenAt(gameRef.current) && m.move && m.move !== '0000') {
+              setAdvisorHint({
+                fen: req.fen,
+                turn: req.turn,
+                move: m.move,
+                ...(req.score ? { score: req.score } : {}),
+                ...(req.pv ? { pv: req.pv } : { pv: [m.move] }),
+              });
+            }
+            break;
+          }
           if (m.role === 'analyzer' || thinkingRef.current !== m.role) break;
           thinkingRef.current = null;
           setThinking(null);
@@ -215,8 +263,12 @@ export function useChessApp() {
   }, [analysisOn, analyzerEngineId, ready, ws]);
 
   // ---- actions ----
-  const startGame = useCallback(() => {
-    const s = settingsRef.current;
+  const startGame = useCallback((overrideSettings?: GameSettings) => {
+    const s = overrideSettings ?? settingsRef.current;
+    if (overrideSettings) {
+      settingsRef.current = overrideSettings;
+      setSettings(overrideSettings);
+    }
     setError(null);
     for (const role of ['white', 'black'] as const) ws.send({ type: 'engine.stop', role });
     setReady((r) => { const n = new Set(r); n.delete('white'); n.delete('black'); return n; });
@@ -227,11 +279,18 @@ export function useChessApp() {
     setClock(initClock(clockCfg(s)));
     for (const [role, side] of [['white', s.white], ['black', s.black]] as const) {
       if (side.kind === 'engine' && side.engineId) {
+        const options: Record<string, string> = {};
+        if (side.elo !== undefined) {
+          options.UCI_LimitStrength = 'true';
+          options.UCI_Elo = String(side.elo);
+        }
+        if (side.skillLevel !== undefined) options['Skill Level'] = String(side.skillLevel);
         ws.send({
           type: 'engine.start', role, engineId: side.engineId,
-          options: side.elo ? { UCI_LimitStrength: 'true', UCI_Elo: String(side.elo) } : {},
+          options,
           ...(side.personality ? { personality: side.personality } : {}),
           ...(side.personalityText ? { personalityText: side.personalityText } : {}),
+          ...(side.targetElo !== undefined ? { targetElo: side.targetElo } : {}),
         });
       }
     }
@@ -302,7 +361,40 @@ export function useChessApp() {
     if (phaseRef.current === 'over') setPhase('paused');
   }, [ws, setGame]);
 
-  const loadGame = useCallback((g: GameState) => { stopGame(); setGame(g); setForcedResult(null); setEngineScore(null); }, [stopGame, setGame]);
+  const loadGame = useCallback((g: GameState) => { stopGame(); setGame(g); setForcedResult(null); setEngineScore(null); setAdvisorHint(null); }, [stopGame, setGame]);
+
+  const clearHint = useCallback(() => {
+    advisorPendingGoRef.current = false;
+    advisorReqRef.current = null;
+    setAdvisorLoading(false);
+    setAdvisorHint(null);
+  }, []);
+
+  const requestHint = useCallback((engineIdOverride?: string) => {
+    const eid = engineIdOverride ?? advisorEngineId;
+    if (!eid) return;
+    const g = gameRef.current;
+    if (statusAt(g).result !== '*') return;
+    const fen = fenAt(g);
+    const turn = turnAt(g);
+    advisorReqRef.current = { fen, turn };
+    setAdvisorHint(null);
+    setAdvisorLoading(true);
+    if (advisorStartedIdRef.current !== eid || !ready.has('advisor')) {
+      advisorStartedIdRef.current = eid;
+      advisorPendingGoRef.current = true;
+      ws.send({ type: 'engine.start', role: 'advisor', engineId: eid, options: {} });
+    } else {
+      ws.send({ type: 'engine.halt', role: 'advisor' });
+      ws.send({ type: 'engine.go', role: 'advisor', fen: g.startFen, moves: uciMoves(g), go: { movetime: 1000 } });
+    }
+  }, [advisorEngineId, ready, ws]);
+
+  // Efface le conseil obsolète dès que la position change
+  const currentFen = fenAt(game);
+  useEffect(() => {
+    setAdvisorHint((h) => (h && h.fen === currentFen ? h : null));
+  }, [currentFen]);
 
   // ---- dérivés pour la vue ----
   const viewTurn = turnAt(game);
@@ -313,14 +405,29 @@ export function useChessApp() {
     return side.kind === 'human' && phase === 'running' ? viewTurn : null;
   }, [game, phase, viewTurn, settings]);
 
+  useEffect(() => {
+    if (!advisorAuto || !advisorEngineId || humanSide === null || liveStatus.result !== '*') return;
+    requestHint();
+  }, [advisorAuto, advisorEngineId, humanSide, currentFen, liveStatus.result, requestHint]);
+
   const arrows = useMemo<ArrowSpec[]>(() => {
-    if (!analysisOn || !showArrows) return [];
-    return Object.entries(lines).flatMap(([k, l]) => {
-      const mv = l.pv?.[0];
-      if (!mv || l.fen !== fenAt(game)) return [];
-      return [{ from: mv.slice(0, 2), to: mv.slice(2, 4), rank: Number(k) - 1 }];
-    });
-  }, [analysisOn, showArrows, lines, game]);
+    const list: ArrowSpec[] = [];
+    if (analysisOn && showArrows) {
+      for (const [k, l] of Object.entries(lines)) {
+        const mv = l.pv?.[0];
+        if (!mv || l.fen !== currentFen) continue;
+        list.push({ from: mv.slice(0, 2), to: mv.slice(2, 4), rank: Number(k) - 1 });
+      }
+    }
+    if (advisorHint && advisorHint.fen === currentFen && advisorHint.move.length >= 4) {
+      const from = advisorHint.move.slice(0, 2);
+      const to = advisorHint.move.slice(2, 4);
+      if (!list.some((a) => a.from === from && a.to === to)) {
+        list.push({ from, to, rank: 0 });
+      }
+    }
+    return list;
+  }, [analysisOn, showArrows, lines, currentFen, advisorHint]);
 
   const evalView = useMemo(() => {
     const l = lines[1];
@@ -333,8 +440,13 @@ export function useChessApp() {
     random, setRandom,
     error, setError, log, lines, analysisOn, setAnalysisOn, analyzerEngineId, setAnalyzerEngineId, multipv, setMultipv,
     showArrows, setShowArrows, orientation, setOrientation, humanSide, arrows, evalView, liveStatus,
+    advisorEngineId, setAdvisorEngineId, advisorAuto, setAdvisorAuto, advisorLoading, advisorHint,
     status: forcedResult ?? statusAt(game), usesClock,
-    actions: { startGame, drawRandom, startRandomGame, togglePause, stopGame, resign, humanMove, undoMove, loadGame, gotoPly: (p: number) => setGame(gotoPly(gameRef.current, p)) },
+    actions: {
+      startGame, drawRandom, startRandomGame, togglePause, stopGame, resign, humanMove, undoMove, loadGame,
+      requestHint, clearHint,
+      gotoPly: (p: number) => setGame(gotoPly(gameRef.current, p)),
+    },
     helpers: {
       legalTargets: (f: string) => legalTargets(game, f),
       needsPromotion: (f: string, t: string) => needsPromotion(game, f, t),

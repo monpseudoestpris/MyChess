@@ -8,6 +8,7 @@ export function detectDialect(idName: string | undefined, hint?: string): Engine
   const s = `${idName ?? ''} ${hint ?? ''}`.toLowerCase();
   if (/rodent\s*(v|5)\b|rodent[_-]?v\b|rodent[_-]?5/.test(s)) return 'rodent5';
   if (/rodent\s*(iv|4)\b|rodent[_-]?iv\b|rodent[_-]?4/.test(s)) return 'rodent4';
+  if (/\bstockfish\b|stockfish[_-]/.test(s)) return 'stockfish';
   return 'generic-uci';
 }
 

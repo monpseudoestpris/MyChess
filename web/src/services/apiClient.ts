@@ -1,4 +1,7 @@
-import type { ClientMessage, EngineConfig, PersonalityCatalogItem, PersonalityFileInfo, ServerMessage, UciIdentity, UciOption } from '@rcg/shared';
+import type {
+  ClientMessage, CompetitionMatchRecord, CompetitionOpponent, EloUpdateResult,
+  EngineConfig, PersonalityCatalogItem, PersonalityFileInfo, PlayerProfile, ServerMessage, UciIdentity, UciOption,
+} from '@rcg/shared';
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${url}`, {
@@ -13,12 +16,20 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
 }
 
 export interface InspectResult { identity: UciIdentity; options: UciOption[]; dialect: EngineConfig['dialect'] }
+export interface FsEntry { name: string; path: string; isDir: boolean; isExec: boolean }
+export interface FsListResult {
+  dir: string;
+  parent: string | null;
+  shortcuts: Array<{ label: string; path: string }>;
+  entries: FsEntry[];
+}
 
 export const api = {
   listEngines: () => req<EngineConfig[]>('GET', '/engines'),
+  detectStockfish: () => req<{ found: boolean; engine?: EngineConfig }>('POST', '/engines/detect-stockfish', {}),
   addEngine: (e: Omit<EngineConfig, 'id'>) => req<EngineConfig>('POST', '/engines', e),
   removeEngine: (id: string) => req<void>('DELETE', `/engines/${id}`),
-  updateEngine: (id: string, patch: Partial<Pick<EngineConfig, 'name' | 'dialect' | 'allOptions' | 'personalitiesDir'>>) =>
+  updateEngine: (id: string, patch: Partial<Pick<EngineConfig, 'name' | 'dialect' | 'allOptions' | 'personalitiesDir' | 'options'>>) =>
     req<EngineConfig>('PATCH', `/engines/${id}`, patch),
   inspect: (id: string) => req<InspectResult>('POST', `/engines/${id}/inspect`, {}),
   catalog: (dialect: string) => req<PersonalityCatalogItem[]>('GET', `/catalog/${dialect}`),
@@ -29,6 +40,21 @@ export const api = {
     req<void>('PUT', `/engines/${id}/personalities/${encodeURIComponent(file)}`, { content, target, registerBasicIni, displayName: file.replace(/\.txt$/i, '') }),
   deletePersonality: (id: string, file: string, target: 'engine' | 'app') =>
     req<void>('DELETE', `/engines/${id}/personalities/${encodeURIComponent(file)}?target=${target}`),
+  listFs: (dir?: string) =>
+    req<FsListResult>('GET', `/fs/list${dir ? `?dir=${encodeURIComponent(dir)}` : ''}`),
+  getProfile: () => req<PlayerProfile>('GET', '/profile'),
+  updateProfile: (patch: { name?: string; elo?: number; resetHistory?: boolean }) =>
+    req<PlayerProfile>('PUT', '/profile', patch),
+  proposeOpponent: () => req<CompetitionOpponent>('POST', '/competition/propose', {}),
+  recordCompetitionResult: (body: {
+    opponentName: string;
+    opponentElo: number;
+    engineId: string;
+    personality?: string;
+    playerColor: 'w' | 'b';
+    result: '1-0' | '0-1' | '1/2-1/2';
+    outcome: 'win' | 'draw' | 'loss';
+  }) => req<{ profile: PlayerProfile; update: EloUpdateResult; record: CompetitionMatchRecord }>('POST', '/competition/result', body),
 };
 
 type Listener = (m: ServerMessage) => void;

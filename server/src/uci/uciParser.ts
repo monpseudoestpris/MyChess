@@ -75,6 +75,13 @@ function parseInfo(tokens: string[]): UciInfoLine {
         }
         break;
       }
+      case 'wdl': {
+        const w = num(tokens[++i]);
+        const d = num(tokens[++i]);
+        const l = num(tokens[++i]);
+        if (w !== undefined && d !== undefined && l !== undefined) info.wdl = [w, d, l];
+        break;
+      }
       case 'pv':
         info.pv = tokens.slice(i + 1);
         i = tokens.length;

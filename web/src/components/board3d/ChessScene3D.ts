@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { BoardThemeDefinition, PieceColor } from '@rcg/shared';
+import type { BoardThemeDefinition, PieceColor, PieceStyleDefinition } from '@rcg/shared';
 import { createMaterial, disposeMaterial } from '../../themes/proceduralTextures3d';
 import { ProceduralStauntonProvider, type PieceSetProvider } from '../../themes/stauntonGeometry3d';
 import { parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
@@ -51,9 +51,11 @@ export class ChessScene3D {
   private overlayGroup = new THREE.Group();
   private pieces = new Map<string, THREE.Object3D>();
   private materials: THREE.Material[] = [];
+  private pieceMaterials: THREE.Material[] = [];
   private pieceMats: { w: THREE.Material; b: THREE.Material } | null = null;
   private tweens: Tween[] = [];
   private theme: BoardThemeDefinition | null = null;
+  private pieceStyle: PieceStyleDefinition | null = null;
   private fen = '';
   private selected: string | null = null;
   private lastMove: { from: string; to: string } | null = null;
@@ -113,10 +115,8 @@ export class ChessScene3D {
     const light = createMaterial(s.lightSquareMaterial, 11);
     const dark = createMaterial(s.darkSquareMaterial, 22);
     const frame = createMaterial(s.frameMaterial, 33);
-    const w = createMaterial(s.whitePieceMaterial, 44);
-    const b = createMaterial(s.blackPieceMaterial, 55);
-    this.materials.push(light, dark, frame, w, b);
-    this.pieceMats = { w, b };
+    this.materials.push(light, dark, frame);
+    this.applyPieceMaterials();
 
     const sqGeo = new THREE.BoxGeometry(1, 0.2, 1);
     for (let f = 0; f < 8; f++) for (let r = 0; r < 8; r++) {
@@ -164,6 +164,25 @@ export class ChessScene3D {
     this.clearGroup(this.pieceGroup, false);
     this.pieces.clear();
     if (this.fen) this.setPosition(this.fen, this.lastMove);
+  }
+
+  setPieceStyle(style: PieceStyleDefinition): void {
+    if (this.pieceStyle?.id === style.id) return;
+    this.pieceStyle = style;
+    this.applyPieceMaterials();
+    this.clearGroup(this.pieceGroup, false);
+    this.pieces.clear();
+    if (this.fen) this.setPosition(this.fen, this.lastMove);
+  }
+
+  private applyPieceMaterials(): void {
+    const src = this.pieceStyle?.scene3d ?? this.theme?.scene3d;
+    if (!src) return;
+    for (const m of this.pieceMaterials) disposeMaterial(m);
+    const w = createMaterial(src.whitePieceMaterial, 44);
+    const b = createMaterial(src.blackPieceMaterial, 55);
+    this.pieceMaterials = [w, b];
+    this.pieceMats = { w, b };
   }
 
   private addCoordinates(textColor: string): void {
@@ -412,6 +431,7 @@ export class ChessScene3D {
     this.clearGroup(this.overlayGroup, true);
     this.clearGroup(this.pieceGroup, false);
     for (const m of this.materials) disposeMaterial(m);
+    for (const m of this.pieceMaterials) disposeMaterial(m);
     this.provider.dispose();
     this.reflectionTex?.dispose();
     this.renderer.dispose();

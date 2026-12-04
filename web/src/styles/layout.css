@@ -255,3 +255,25 @@ fieldset.side select { width: 100%; }
 .opp-name { font: 600 22px/1.15 var(--display); color: var(--accent-hi); text-wrap: balance; }
 .opp-reveal { display: flex; flex-direction: column; gap: 8px; animation: rise 0.4s var(--ease) both; }
 .opp-reveal .row input { flex: 1; min-width: 120px; }
+
+/* ---------- sélecteur de fichiers ---------- */
+.path-input { gap: 6px; }
+.fs-list { list-style: none; margin: 0; padding: 4px; max-height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: #0a0d0b; }
+.fs-item { width: 100%; justify-content: space-between; background: transparent; border-color: transparent; border-radius: 6px; padding: 5px 8px; min-height: 28px; text-align: left; }
+.fs-item:hover { background: var(--surface-2); border-color: transparent; }
+.fs-item.on { background: rgba(201, 162, 74, 0.16); border-color: var(--accent); color: var(--accent-hi); }
+
+/* ---------- compétition & conseil ---------- */
+.comp-stack { display: flex; flex-direction: column; gap: 12px; }
+.comp-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.comp-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.comp-form label.check { flex-direction: row; color: var(--text); }
+.elo-badge { font-size: 20px; font-weight: 700; color: var(--accent); padding: 4px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
+.elo-delta { font-weight: 700; }
+.pos { color: var(--ok); }
+.neg { color: var(--err); }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.comp-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.comp-history li { gap: 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.comp-history li:last-child { border-bottom: none; padding-bottom: 0; }
+.comp-result { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }

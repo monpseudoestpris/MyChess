@@ -28,6 +28,7 @@ const PATHS = {
   save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',
   reset: 'M5 12a7 7 0 1 1 2.1 5M5 12V7M5 12h5',
   copy: 'M9 9h10v11H9zM5 15V4h10',
+  trophy: 'M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 13v4M9 20h6M10 17h4',
 } as const;
 
 export type IconName = keyof typeof PATHS;

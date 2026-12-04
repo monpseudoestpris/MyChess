@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PersonalityFileInfo } from '@rcg/shared';
+import type { EngineConfig, EngineDialect, PersonalityFileInfo } from '@rcg/shared';
 import { readBoundedText, resolveInRoots, writeBoundedText } from '../security/pathGuard';
 import { addBasicIniEntry } from "@rcg/shared";
 
@@ -60,5 +60,36 @@ export class PersonalityRepository {
     const ini = resolveInRoots([this.roots.engineDir], 'basic.ini');
     const current = fs.existsSync(ini) ? readBoundedText(ini) : '';
     writeBoundedText(ini, addBasicIniEntry(current, displayName, path.basename(fileName)));
+  }
+}
+
+/** Dépôt de personnalités isolé par dialecte de moteur (`<appDir>/<dialect>/`). */
+export function createEnginePersonalityRepo(appPersonalitiesDir: string, cfg: EngineConfig, engineDir?: string): PersonalityRepository {
+  return new PersonalityRepository({
+    ...(engineDir ? { engineDir } : {}),
+    appDir: path.join(appPersonalitiesDir, cfg.dialect),
+  });
+}
+
+function inferLegacyDialect(content: string): EngineDialect {
+  if (/;\s*Moteur\s*:\s*Rodent\s*V\b/i.test(content)) return 'rodent5';
+  if (/;\s*Moteur\s*:\s*Stockfish\b/i.test(content)) return 'stockfish';
+  if (/setoption\s+name\s+(OwnSafety|OppSafety|OwnThreats)\b/i.test(content)) return 'rodent5';
+  return 'rodent4';
+}
+
+/** Déplace les anciens fichiers `.txt` situés à la racine de `appPersonalitiesDir` vers `<appDir>/<dialect>/`. */
+export function migrateLegacyAppPersonalities(appPersonalitiesDir: string): void {
+  if (!fs.existsSync(appPersonalitiesDir)) return;
+  for (const entry of fs.readdirSync(appPersonalitiesDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !/\.txt$/i.test(entry.name)) continue;
+    const src = path.join(appPersonalitiesDir, entry.name);
+    let content = '';
+    try { content = readBoundedText(src); } catch { continue; }
+    const dialect = inferLegacyDialect(content);
+    const destDir = path.join(appPersonalitiesDir, dialect);
+    fs.mkdirSync(destDir, { recursive: true });
+    const dest = path.join(destDir, entry.name);
+    if (!fs.existsSync(dest)) fs.renameSync(src, dest);
   }
 }

@@ -14,6 +14,7 @@ export interface BoardViewProps {
   fen: string;
   orientation: PieceColor;
   themeId: string;
+  pieceStyleId?: string;
   lastMove: { from: string; to: string } | null;
   checkSquare: string | null;
   arrows: ArrowSpec[];

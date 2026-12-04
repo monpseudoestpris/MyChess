@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getBoardTheme } from '../../themes/boardThemes';
+import { getPieceStyle } from '../../themes/pieceStyles';
 import type { BoardViewProps } from '../board/boardTypes';
 import { PromotionModal } from '../board2d/PromotionModal';
 import { ChessScene3D, type CameraPreset } from './ChessScene3D';
@@ -28,6 +29,7 @@ export function ChessBoard3D(props: Props) {
     });
     sceneRef.current = scene;
     scene.setTheme(getBoardTheme(propsRef.current.themeId));
+    scene.setPieceStyle(getPieceStyle(propsRef.current.pieceStyleId));
     scene.setPosition(propsRef.current.fen, propsRef.current.lastMove);
     scene.setCameraPreset(propsRef.current.orientation === 'w' ? 'white' : 'black');
     propsRef.current.onReady?.({ setPreset: (p) => scene.setCameraPreset(p) });
@@ -35,6 +37,7 @@ export function ChessBoard3D(props: Props) {
   }, []);
 
   useEffect(() => { sceneRef.current?.setTheme(getBoardTheme(props.themeId)); }, [props.themeId]);
+  useEffect(() => { sceneRef.current?.setPieceStyle(getPieceStyle(props.pieceStyleId)); }, [props.pieceStyleId]);
   useEffect(() => { sceneRef.current?.setPosition(props.fen, props.lastMove); }, [props.fen, props.lastMove]);
   useEffect(() => { sceneRef.current?.setHighlights(props.checkSquare, props.arrows); }, [props.checkSquare, props.arrows]);
   useEffect(() => { sceneRef.current?.setCameraPreset(props.orientation === 'w' ? 'white' : 'black'); }, [props.orientation]);
@@ -44,6 +47,7 @@ export function ChessBoard3D(props: Props) {
       {promo && (
         <PromotionModal
           color={props.humanSide ?? 'w'}
+          pieceStyleId={props.pieceStyleId}
           onCancel={() => setPromo(null)}
           onPick={(p) => { props.onMove({ ...promo, promotion: p }); setPromo(null); }}
         />

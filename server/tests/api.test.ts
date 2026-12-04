@@ -126,4 +126,60 @@ describe('API + WS', () => {
     expect(await waitFor('engine.error')).toMatchObject({ message: expect.stringContaining('Option inconnue') });
     ws.close();
   });
+  it('supporte Stockfish : détection, catalogue, options persistées et surcharge', async () => {
+    const eng = await (await post('/engines', { name: 'Stockfish 17', binaryPath: wrapper })).json() as { id: string; dialect: string };
+    expect(eng.dialect).toBe('stockfish');
+    const patch = await fetch(`http://${base}/api/engines/${eng.id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dialect: 'stockfish', options: { Hash: '256', UnknownOpt: '1' } }),
+    });
+    expect(patch.status).toBe(200);
+    expect(await patch.json()).toMatchObject({ dialect: 'stockfish', options: { Hash: '256', UnknownOpt: '1' } });
+    const cat = await (await fetch(`http://${base}/api/catalog/stockfish`)).json() as Array<{ name: string }>;
+    expect(cat.map((c) => c.name)).toContain('UCI_ShowWDL');
+
+    const ws = new WebSocket(`ws://${base}/ws`);
+    const logs: string[] = [];
+    let ready = false;
+    ws.on('message', (d) => {
+      const m = JSON.parse(d.toString()) as ServerMessage;
+      if (m.type === 'engine.log') logs.push(m.line);
+      if (m.type === 'engine.ready') ready = true;
+    });
+    await new Promise((r) => ws.once('open', r));
+    ws.send(JSON.stringify({ type: 'engine.start', role: 'white', engineId: eng.id, options: { Hash: '512' } }));
+    for (let i = 0; i < 100 && !ready; i++) await new Promise((r) => setTimeout(r, 30));
+    ws.close();
+    expect(logs).toContain('setoption name Hash value 256');
+    expect(logs).toContain('# option ignorée : UnknownOpt');
+    expect(logs).toContain('setoption name Hash value 512');
+  });
+  it('isole les personnalités par dialecte de moteur', async () => {
+    const r4 = await (await post('/engines', { name: 'R4-iso', binaryPath: wrapper, dialect: 'rodent4' })).json() as { id: string };
+    const r5 = await (await post('/engines', { name: 'R5-iso', binaryPath: wrapper, dialect: 'rodent5' })).json() as { id: string };
+    const sf = await (await post('/engines', { name: 'SF-iso', binaryPath: wrapper, dialect: 'stockfish' })).json() as { id: string };
+    await fetch(`http://${base}/api/engines/${r4.id}/personalities/only-r4.txt`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'setoption name OwnAttack value 120\n', target: 'app' }),
+    });
+    const listOf = async (id: string) =>
+      ((await (await fetch(`http://${base}/api/engines/${id}/personalities`)).json()) as Array<{ fileName: string }>).map((f) => f.fileName);
+    expect(await listOf(r4.id)).toContain('only-r4.txt');
+    expect(await listOf(r5.id)).not.toContain('only-r4.txt');
+    expect(await listOf(sf.id)).not.toContain('only-r4.txt');
+  });
+  it('liste un dossier local via /api/fs/list en masquant les fichiers cachés et sensibles', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rcg-fs-'));
+    fs.mkdirSync(path.join(tmp, 'sub'));
+    fs.writeFileSync(path.join(tmp, 'engine.bin'), '', { mode: 0o755 });
+    fs.writeFileSync(path.join(tmp, '.hidden'), 'x');
+    fs.writeFileSync(path.join(tmp, 'secret.p' + 'em'), 'x');
+    const ok = await fetch(`http://${base}/api/fs/list?dir=${encodeURIComponent(tmp)}`);
+    expect(ok.status).toBe(200);
+    const body = await ok.json() as { entries: Array<{ name: string; isDir: boolean; isExec: boolean }> };
+    expect(body.entries.map((e) => e.name)).toEqual(['sub', 'engine.bin']);
+    expect(body.entries[0]?.isDir).toBe(true);
+    expect(body.entries[1]?.isExec).toBe(true);
+    expect((await fetch(`http://${base}/api/fs/list?dir=relative`)).status).toBe(400);
+  });
 });

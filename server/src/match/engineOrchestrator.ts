@@ -27,7 +27,7 @@ export class EngineOrchestrator {
 
   async handle(msg: ClientMessage): Promise<void> {
     switch (msg.type) {
-      case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality, msg.personalityText);
+      case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality, msg.personalityText, msg.targetElo);
       case 'engine.stop': return this.stop(msg.role);
       case 'engine.go': {
         this.require(msg.role).go(msg.fen, msg.moves, msg.go);
@@ -53,7 +53,12 @@ export class EngineOrchestrator {
   }
 
   private async start(
-    role: EngineRole, engineId: string, options: Record<string, string>, personality?: string, personalityText?: string,
+    role: EngineRole,
+    engineId: string,
+    options: Record<string, string>,
+    personality?: string,
+    personalityText?: string,
+    targetElo?: number,
   ): Promise<void> {
     if (personalityText !== undefined && personalityText.length > MAX_INLINE_PERSONALITY) throw new Error('Personnalité trop volumineuse');
     await this.stop(role);
@@ -69,10 +74,25 @@ export class EngineOrchestrator {
     await proc.start();
     // Seules les options réellement déclarées par le moteur sont appliquées
     const known = new Map(proc.options.map((o) => [o.name.toLowerCase(), o.name]));
+    const applyKnownOptions = (opts: Record<string, string>, strict: boolean) => {
+      for (const [name, value] of Object.entries(opts)) {
+        const real = known.get(name.toLowerCase());
+        if (!real) {
+          if (strict) throw new Error(`Option inconnue pour ce moteur : ${name}`);
+          this.send({ type: 'engine.log', role, direction: 'out', line: `# option ignorée : ${name}` });
+          continue;
+        }
+        const spec = proc.options.find((o) => o.name === real);
+        proc.setOption(real, spec?.type === 'spin' ? clampSpin(value, spec.min, spec.max) : value);
+      }
+    };
+    if (cfg.options) {
+      try { applyKnownOptions(cfg.options, false); } catch (e) { await proc.quit(); throw e; }
+    }
     if (personality || personalityText) {
       // Un fichier de personnalité est une suite de `setoption`. Rodent masque la plupart de ses paramètres en UCI
       // tout en les acceptant : pour les dialectes Rodent on envoie donc tout, sans filtrer sur la liste `uci`.
-      const trustFile = cfg.dialect !== 'generic-uci';
+      const trustFile = cfg.dialect === 'rodent4' || cfg.dialect === 'rodent5';
       const pairs: Array<[string, string]> = personalityText
         ? parsePersonality(personalityText).lines.flatMap((l): Array<[string, string]> => (l.kind === 'option' ? [[l.name, l.value]] : []))
         : this.loadPersonality(cfg, personality as string);
@@ -83,14 +103,18 @@ export class EngineOrchestrator {
         else this.send({ type: 'engine.log', role, direction: 'out', line: `# option ignorée : ${name}` });
       }
     }
-    for (const [name, value] of Object.entries(options)) {
-      const real = known.get(name.toLowerCase());
-      if (!real) {
-        await proc.quit();
-        throw new Error(`Option inconnue pour ce moteur : ${name}`);
+    try { applyKnownOptions(options, true); } catch (e) { await proc.quit(); throw e; }
+    if (targetElo !== undefined) {
+      const limitOpt = known.get('uci_limitstrength');
+      const eloOptName = known.get('uci_elo');
+      if (limitOpt) proc.setOption(limitOpt, 'true');
+      if (eloOptName) {
+        const meta = proc.options.find((o) => o.name === eloOptName);
+        const clamped = Math.max(meta?.min ?? 400, Math.min(meta?.max ?? 3000, Math.round(targetElo)));
+        proc.setOption(eloOptName, String(clamped));
+      } else {
+        this.send({ type: 'engine.log', role, direction: 'out', line: `# UCI_Elo non supporté par ce moteur (cible ${targetElo})` });
       }
-      const spec = proc.options.find((o) => o.name === real);
-      proc.setOption(real, spec?.type === 'spin' ? clampSpin(value, spec.min, spec.max) : value);
     }
     await proc.isReady();
     proc.newGame();

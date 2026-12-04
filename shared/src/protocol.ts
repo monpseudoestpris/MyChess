@@ -1,7 +1,7 @@
 import type { EngineRole, GoParams, UciInfoLine } from './uci';
 
 export type ClientMessage =
-  | { type: 'engine.start'; role: EngineRole; engineId: string; options: Record<string, string>; personality?: string; personalityText?: string }
+  | { type: 'engine.start'; role: EngineRole; engineId: string; options: Record<string, string>; personality?: string; personalityText?: string; targetElo?: number }
   | { type: 'engine.stop'; role: EngineRole }
   | { type: 'engine.go'; role: EngineRole; fen: string; moves: string[]; go: GoParams }
   | { type: 'engine.halt'; role: EngineRole }
