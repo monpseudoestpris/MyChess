@@ -17,8 +17,9 @@ export function assertExecutable(binaryPath: string): string {
   return binaryPath;
 }
 
-/** Résout fileName dans l'une des racines ; refuse traversal, symlinks sortants et extensions hors liste blanche. */
-export function resolveInRoots(roots: string[], fileName: string): string {
+/** Résout fileName dans l'une des racines ; refuse traversal, symlinks sortants et extensions hors liste blanche.
+ *  `mustExist` : pour une lecture, ne retient que la première racine où le fichier existe réellement. */
+export function resolveInRoots(roots: string[], fileName: string, mustExist = false): string {
   if (!fileName || fileName.includes('\0') || path.basename(fileName) !== fileName) {
     throw new PathGuardError('Nom de fichier invalide');
   }
@@ -28,6 +29,7 @@ export function resolveInRoots(roots: string[], fileName: string): string {
   for (const root of roots) {
     const realRoot = fs.existsSync(root) ? fs.realpathSync(root) : path.resolve(root);
     const candidate = path.join(realRoot, fileName);
+    if (mustExist && !fs.existsSync(candidate)) continue;
     const resolved = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
     if (path.dirname(resolved) === realRoot) return candidate;
   }

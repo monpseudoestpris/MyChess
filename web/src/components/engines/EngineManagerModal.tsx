@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { EngineConfig, EngineDialect, UciOption } from '@rcg/shared';
 import { api, type InspectResult } from '../../services/apiClient';
+import { Icon } from '../ui/Icon';
 
 interface Props { engines: EngineConfig[]; onChanged: () => void; onClose: () => void }
 
@@ -32,7 +33,18 @@ export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
 
   const test = async (id: string) => {
     setBusy(true); setMsg(null);
-    try { setInspect({ id, res: await api.inspect(id) }); }
+    try {
+      let res = await api.inspect(id);
+      const cfg = engines.find((e) => e.id === id);
+      // Le type détecté par `id name` fait foi : on corrige la config (Rodent V → alloptions pour voir tous les paramètres).
+      if (cfg && res.dialect !== 'generic-uci' && (res.dialect !== cfg.dialect || (res.dialect === 'rodent5' && !cfg.allOptions))) {
+        await api.updateEngine(id, { dialect: res.dialect, allOptions: res.dialect === 'rodent5' });
+        onChanged();
+        res = await api.inspect(id);
+        setMsg({ ok: true, text: `Type corrigé : ${res.dialect === 'rodent5' ? 'Rodent V (alloptions activé)' : 'Rodent IV'}.` });
+      }
+      setInspect({ id, res });
+    }
     catch (e) { setMsg({ ok: false, text: `Échec du test : ${e instanceof Error ? e.message : 'Erreur'}` }); }
     finally { setBusy(false); }
   };
@@ -42,7 +54,7 @@ export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" role="dialog" aria-label="Gestionnaire de moteurs" onClick={(e) => e.stopPropagation()}>
-        <header className="modal-head"><h2>Moteurs UCI</h2><button onClick={onClose} aria-label="Fermer">✕</button></header>
+        <header className="modal-head"><h2>Moteurs UCI</h2><button onClick={onClose} aria-label="Fermer"><Icon name="close" size={16} /></button></header>
         <section>
           <h3>Ajouter un moteur</h3>
           <div className="form-grid">
@@ -83,7 +95,7 @@ function InspectView({ res }: { res: InspectResult }) {
   const opts: UciOption[] = res.options;
   return (
     <div className="inspect">
-      <p className="note ok">✔ {res.identity.name ?? 'Moteur'} — {opts.length} options UCI exposées (type détecté : {res.dialect}).</p>
+      <p className="note ok"><Icon name="check" size={14} /> {res.identity.name ?? 'Moteur'} — {opts.length} options UCI exposées (type détecté : {res.dialect}).</p>
       <details><summary>Voir les options</summary>
         <table className="mono small"><tbody>
           {opts.map((o) => <tr key={o.name}><td>{o.name}</td><td>{o.type}</td><td>{o.default ?? ''}</td><td>{o.min !== undefined ? `${o.min}…${o.max}` : ''}</td></tr>)}

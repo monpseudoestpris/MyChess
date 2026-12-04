@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent as ReactKbEvent } from 'react';
 import type { GameState, GameStatus } from '../../domain/chessGame';
+import { Icon } from '../ui/Icon';
 
 const REASONS: Record<string, string> = {
   checkmate: 'échec et mat', stalemate: 'pat', repetition: 'triple répétition', 'fifty-moves': 'règle des 50 coups',
@@ -36,10 +37,10 @@ export function MoveHistoryPanel({ game, status, onGoto }: { game: GameState; st
         {rows.map((r) => <li key={r.n}><span className="num mono">{r.n}.</span>{cell(r.w)}{cell(r.b)}</li>)}
       </ol>
       <div className="row nav">
-        <button onClick={() => onGoto(0)} aria-label="Début">⏮</button>
-        <button onClick={() => onGoto(game.ply - 1)} aria-label="Précédent">◀</button>
-        <button onClick={() => onGoto(game.ply + 1)} aria-label="Suivant">▶</button>
-        <button onClick={() => onGoto(game.moves.length)} aria-label="Fin">⏭</button>
+        <button onClick={() => onGoto(0)} aria-label="Début"><Icon name="first" size={16} /></button>
+        <button onClick={() => onGoto(game.ply - 1)} aria-label="Précédent"><Icon name="prev" size={16} /></button>
+        <button onClick={() => onGoto(game.ply + 1)} aria-label="Suivant"><Icon name="next" size={16} /></button>
+        <button onClick={() => onGoto(game.moves.length)} aria-label="Fin"><Icon name="last" size={16} /></button>
       </div>
       {status.result !== '*' && (
         <p className="result" role="status"><strong>{status.result}</strong>{status.reason ? ` — ${REASONS[status.reason]}` : ''}</p>

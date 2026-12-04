@@ -1,5 +1,5 @@
 import type { PieceColor } from '@rcg/shared';
-import { PieceSprite2D } from '../../themes/pieceSprites2d';
+import { PieceDefs, PieceSprite2D } from "../../themes/pieceSprites2d";
 
 type Promo = 'q' | 'r' | 'b' | 'n';
 
@@ -12,7 +12,7 @@ export function PromotionModal({ color, onPick, onCancel }: { color: PieceColor;
       <div className="promo-box" onClick={(e) => e.stopPropagation()}>
         {choices.map((p, i) => (
           <button key={p} className="promo-btn" autoFocus={i === 0} onClick={() => onPick(p)} aria-label={names[p]} title={names[p]}>
-            <svg viewBox="0 0 1 1" width="56" height="56"><PieceSprite2D type={p} color={color} x={0} y={0} /></svg>
+            <svg viewBox="0 0 1 1" width="56" height="56"><PieceDefs /><PieceSprite2D type={p} color={color} x={0} y={0} /></svg>
           </button>
         ))}
       </div>

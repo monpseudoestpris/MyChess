@@ -47,5 +47,9 @@ describe('PersonalityRepository', () => {
     expect(fs.readFileSync(path.join(engineDir, 'basic.ini'), 'utf8')).toBe('Tal=tal.txt\n');
     expect(() => repo.read('../eng/tal.txt')).toThrow();
     expect(() => repo.write('x.sh', 'a', 'app')).toThrow();
+    // un fichier présent seulement côté app doit être lisible alors que le dossier moteur existe aussi
+    repo.write('seule-app.txt', 'setoption name A value 1\n', 'app');
+    expect(repo.read('seule-app.txt')).toBe('setoption name A value 1\n');
+    expect(() => repo.read('inexistant.txt')).toThrow();
   });
 });

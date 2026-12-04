@@ -1,4 +1,5 @@
 import type { PersonalityCatalogItem } from '@rcg/shared';
+import { Icon } from '../ui/Icon';
 
 export interface EditorItem extends PersonalityCatalogItem { vars?: string[] }
 
@@ -21,7 +22,7 @@ export function PersonalitySliderGroup({ items, getValue, onChange, onReset }: P
           <summary>{group} <span className="muted small">({list.length})</span></summary>
           {list.map((it) => {
             const raw = getValue(it.name);
-            const shown = raw ?? it.default ?? '';
+            const shown = raw ?? it.default ?? (it.min !== undefined ? String(it.min) : '');
             const changed = raw !== undefined && raw !== (it.default ?? '');
             return (
               <div className={`slider-row ${changed ? 'changed' : ''}`} key={it.name} title={it.description}>
@@ -47,7 +48,7 @@ export function PersonalitySliderGroup({ items, getValue, onChange, onReset }: P
                   {it.type === 'string' && !it.vars && (
                     <input id={`opt-${it.name}`} className="mono" value={shown} onChange={(e) => onChange(it.name, e.target.value)} />
                   )}
-                  <button className="icon" disabled={raw === undefined} onClick={() => onReset(it.name)} aria-label={`Réinitialiser ${it.label}`} title="Retirer du fichier (valeur par défaut)">↺</button>
+                  <button className="icon" disabled={raw === undefined} onClick={() => onReset(it.name)} aria-label={`Réinitialiser ${it.label}`} title="Retirer du fichier (valeur par défaut)"><Icon name="reset" size={14} /></button>
                 </div>
               </div>
             );

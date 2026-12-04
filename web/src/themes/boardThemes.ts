@@ -24,17 +24,17 @@ const tournamentMarble: BoardThemeDefinition = {
   name: 'Marbre de Tournoi',
   description: 'Marbre blanc et vert foncé, reflets satinés.',
   palette2d: {
-    lightSquare: '#ece9e1', darkSquare: '#5d7f68', frameBg: '#2a3a31',
+    lightSquare: '#dedbcf', darkSquare: '#5d7f68', frameBg: '#2a3a31',
     coordLight: '#5d7f68', coordDark: '#ece9e1',
     lastMoveHighlight: 'rgba(250, 204, 21, 0.45)', legalMoveDot: 'rgba(15, 30, 20, 0.35)', checkHighlight: 'rgba(220, 38, 38, 0.65)',
   },
   scene3d: {
-    lightSquareMaterial: { kind: 'marble', base: '#efece4', accent: '#c9c4b8', roughness: 0.25, metalness: 0.05 },
+    lightSquareMaterial: { kind: 'marble', base: '#cfd5cc', accent: '#aeb6ab', roughness: 0.25, metalness: 0.05 },
     darkSquareMaterial: { kind: 'marble', base: '#4f7a62', accent: '#2f4d3c', roughness: 0.25, metalness: 0.05 },
     frameMaterial: { kind: 'marble', base: '#26352c', accent: '#16211a', roughness: 0.3, metalness: 0.05 },
-    whitePieceMaterial: { kind: 'marble', base: '#f4f1ea', accent: '#d6d1c4', roughness: 0.2, metalness: 0.05 },
+    whitePieceMaterial: { kind: 'marble', base: '#d9d2bf', accent: '#bdb4a0', roughness: 0.2, metalness: 0.05 },
     blackPieceMaterial: { kind: 'marble', base: '#1f2a24', accent: '#101814', roughness: 0.2, metalness: 0.1 },
-    lightingPreset: 'tournament-crisp', environmentBg: '#e9eef0', boardBevelHeight: 0.3,
+    lightingPreset: 'tournament-crisp', environmentBg: '#222c2e', boardBevelHeight: 0.3,
   },
 };
 
@@ -52,7 +52,7 @@ const slateBrass: BoardThemeDefinition = {
     darkSquareMaterial: { kind: 'slate', base: '#353c44', accent: '#22272d', roughness: 0.7, metalness: 0.05 },
     frameMaterial: { kind: 'metal', base: '#b08d3c', accent: '#8a6c24', roughness: 0.35, metalness: 0.85 },
     whitePieceMaterial: { kind: 'metal', base: '#e8d9a8', accent: '#cdb877', roughness: 0.3, metalness: 0.7 },
-    blackPieceMaterial: { kind: 'slate', base: '#15181c', accent: '#0b0d0f', roughness: 0.35, metalness: 0.3 },
+    blackPieceMaterial: { kind: 'plain', base: '#16181b', roughness: 0.28, metalness: 0.35 },
     lightingPreset: 'slate-dramatic', environmentBg: '#0b0d10', boardBevelHeight: 0.3,
   },
 };

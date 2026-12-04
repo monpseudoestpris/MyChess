@@ -16,8 +16,8 @@ Aucun.
 - Jamais testé avec de vrais binaires Rodent IV/V : le format exact des personnalités et le catalogue sont à valider.
 - Dev : backend et Vite doivent tourner dans le même environnement réseau (sinon proxy 500).
 - Port 3001 occupé sur la machine : backend sur 3101.
-- Annuler un coup ne restaure pas la pendule ; pièces 2D = glyphes Unicode (pas de Staunton SVG).
-- Passe `impeccable` (polish visuel) non faite ; bundle web >500 Ko.
+- Annuler un coup ne restaure pas la pendule.
+- Visuel refait (T5) : pièces 2D SVG dérivées des profils 3D, UI encre/laiton. Polices = pile serif système (pas de webfont) ; bundle web >500 Ko.
 
 ## 6. Prochaine Action Immédiate
-Tester avec vos binaires Rodent IV/V, corriger le catalogue/format, puis polish visuel (T4).
+Tester avec vos binaires Rodent IV/V, corriger le catalogue/format, puis validation visuelle par l utilisateur.

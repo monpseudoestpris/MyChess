@@ -7,8 +7,26 @@ import {
 } from '../domain/chessGame';
 import { flagged, initClock, pause, press, remaining, start as clockStart, type ClockConfig, type ClockState } from '../domain/clockController';
 import type { ArrowSpec, BoardMove } from '../components/board/boardTypes';
+import { generateOpponent, type RandomOpponent } from '../domain/randomPersonality';
 
-export interface SideConfig { kind: 'human' | 'engine'; engineId?: string; personality?: string }
+export interface SideConfig {
+  kind: 'human' | 'engine';
+  engineId?: string;
+  personality?: string;
+  /** Personnalité éphémère (mode aléatoire), envoyée en ligne au moteur */
+  personalityText?: string;
+  displayName?: string;
+  /** Force imposée (UCI_LimitStrength + UCI_Elo) */
+  elo?: number;
+}
+
+export interface RandomSetup {
+  opp: RandomOpponent | null;
+  elo: number;
+  side: 'w' | 'b' | 'r';
+  /** une partie a été lancée contre `opp` (la personnalité est révélée à la fin) */
+  played: boolean;
+}
 export interface GameSettings {
   white: SideConfig;
   black: SideConfig;
@@ -47,6 +65,7 @@ export function useChessApp() {
   const [showArrows, setShowArrows] = useState(true);
   const [engineScore, setEngineScore] = useState<{ score: UciScore; turn: 'w' | 'b' } | null>(null);
   const [orientation, setOrientation] = useState<'w' | 'b'>('w');
+  const [random, setRandom] = useState<RandomSetup>({ opp: null, elo: 1600, side: 'r', played: false });
 
   const gameRef = useRef(game); gameRef.current = game;
   const phaseRef = useRef(phase); phaseRef.current = phase;
@@ -205,11 +224,42 @@ export function useChessApp() {
     setClock(initClock(clockCfg(s)));
     for (const [role, side] of [['white', s.white], ['black', s.black]] as const) {
       if (side.kind === 'engine' && side.engineId) {
-        ws.send({ type: 'engine.start', role, engineId: side.engineId, options: {}, ...(side.personality ? { personality: side.personality } : {}) });
+        ws.send({
+          type: 'engine.start', role, engineId: side.engineId,
+          options: side.elo ? { UCI_LimitStrength: 'true', UCI_Elo: String(side.elo) } : {},
+          ...(side.personality ? { personality: side.personality } : {}),
+          ...(side.personalityText ? { personalityText: side.personalityText } : {}),
+        });
       }
     }
     setPhase('starting');
   }, [ws, setGame]);
+
+  /** Mode aléatoire : tire un adversaire (nom, moteur Rodent, personnalité) sans le lancer. */
+  const drawRandom = useCallback(() => {
+    const seed = Math.floor(Math.random() * 2 ** 32);
+    const opp = generateOpponent(seed, engines);
+    if (!opp) { setError('Aucun moteur Rodent IV/V configuré : ajoutez-en un (⚙ Moteurs) et cliquez « Tester ».'); return; }
+    setRandom((r) => ({ ...r, opp, played: false }));
+  }, [engines]);
+
+  /** Lance une partie Humain contre l'adversaire tiré (force réglée, personnalité envoyée en ligne). */
+  const startRandomGame = useCallback(() => {
+    const { opp, elo, side } = random;
+    if (!opp) return;
+    const human: 'w' | 'b' = side === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : side;
+    const engineSide: SideConfig = { kind: 'engine', engineId: opp.engineId, personalityText: opp.text, displayName: opp.name, elo };
+    const next: GameSettings = {
+      ...settingsRef.current,
+      white: human === 'w' ? { kind: 'human' } : engineSide,
+      black: human === 'w' ? engineSide : { kind: 'human' },
+    };
+    settingsRef.current = next;
+    setSettings(next);
+    setOrientation(human);
+    setRandom((r) => ({ ...r, played: true }));
+    startGame();
+  }, [random, startGame]);
 
   const togglePause = useCallback(() => {
     if (phaseRef.current === 'running') {
@@ -275,10 +325,11 @@ export function useChessApp() {
 
   return {
     engines, refreshEngines, settings, setSettings, game, setGame, phase, forcedResult, clock, now, thinking,
+    random, setRandom,
     error, setError, log, lines, analysisOn, setAnalysisOn, analyzerEngineId, setAnalyzerEngineId, multipv, setMultipv,
     showArrows, setShowArrows, orientation, setOrientation, humanSide, arrows, evalView, liveStatus,
     status: forcedResult ?? statusAt(game), usesClock,
-    actions: { startGame, togglePause, stopGame, resign, humanMove, undoMove, loadGame, gotoPly: (p: number) => setGame(gotoPly(gameRef.current, p)) },
+    actions: { startGame, drawRandom, startRandomGame, togglePause, stopGame, resign, humanMove, undoMove, loadGame, gotoPly: (p: number) => setGame(gotoPly(gameRef.current, p)) },
     helpers: {
       legalTargets: (f: string) => legalTargets(game, f),
       needsPromotion: (f: string, t: string) => needsPromotion(game, f, t),

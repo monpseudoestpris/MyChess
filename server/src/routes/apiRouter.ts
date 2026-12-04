@@ -53,6 +53,19 @@ export function createApiRouter(store: EngineStore, appPersonalitiesDir: string)
 
   r.delete('/engines/:id', (req, res) => { store.remove(req.params.id as string); res.status(204).end(); });
 
+  r.patch('/engines/:id', (req, res) => {
+    const b = req.body as { name?: unknown; dialect?: unknown; allOptions?: unknown; personalitiesDir?: unknown };
+    const patch: Partial<Omit<EngineConfig, 'id'>> = {};
+    if (typeof b.name === 'string' && b.name.trim()) patch.name = b.name.trim();
+    if (b.dialect !== undefined) {
+      if (b.dialect !== 'rodent4' && b.dialect !== 'rodent5' && b.dialect !== 'generic-uci') throw new PathGuardError('Type de moteur invalide');
+      patch.dialect = b.dialect;
+    }
+    if (typeof b.allOptions === 'boolean') patch.allOptions = b.allOptions;
+    if (typeof b.personalitiesDir === 'string') patch.personalitiesDir = b.personalitiesDir;
+    res.json(store.update(req.params.id as string, patch));
+  });
+
   /** Lance le moteur brièvement pour lire id + options UCI. */
   r.post('/engines/:id/inspect', async (req, res) => {
     const cfg = store.get(req.params.id as string);

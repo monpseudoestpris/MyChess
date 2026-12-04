@@ -34,7 +34,7 @@ export class PersonalityRepository {
   }
 
   read(fileName: string): string {
-    return readBoundedText(resolveInRoots(this.allRoots(), fileName));
+    return readBoundedText(resolveInRoots(this.allRoots(), fileName, true));
   }
 
   /** Écrit dans la racine demandée ; l'écriture dans le dossier moteur est explicite. */

@@ -22,7 +22,10 @@ Critères : `npm run typecheck`, `npm test`, `npm run build` verts ; partie joua
 - [x] T2c plateau 3D
 - [x] T3a panneaux jeu/moteurs
 - [x] T3b studio personnalités
-- [~] T4 README fait ; polish visuel impeccable restant
+- [x] T4 README + launch.sh
+- [x] T5a pieces 3D Staunton detaillees + environnement PBR
+- [x] T5b pieces 2D vectorielles derivees des profils 3D
+- [x] T5c refonte visuelle UI (tokens, icones SVG, mouvement)
 
 ## Journal de Preuves
 (à remplir)

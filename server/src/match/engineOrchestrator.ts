@@ -1,9 +1,19 @@
 import type { ClientMessage, EngineConfig, EngineRole, ServerMessage } from '@rcg/shared';
+import { parsePersonality } from '@rcg/shared';
 import { UciEngineProcess } from '../uci/uciProcess';
 
 type Send = (m: ServerMessage) => void;
 /** Retourne les couples option/valeur d'un fichier de personnalité pour un moteur donné. */
 export type PersonalityLoader = (cfg: EngineConfig, fileName: string) => Array<[string, string]>;
+
+const MAX_INLINE_PERSONALITY = 32 * 1024;
+
+/** Ramène une valeur numérique dans [min, max] ; une valeur non numérique est refusée. */
+function clampSpin(value: string, min?: number, max?: number): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) throw new Error(`Valeur numérique invalide : ${value}`);
+  return String(Math.min(max ?? n, Math.max(min ?? n, Math.round(n))));
+}
 
 /** Gère un moteur par rôle (white/black/analyzer) pour une connexion WebSocket. */
 export class EngineOrchestrator {
@@ -17,7 +27,7 @@ export class EngineOrchestrator {
 
   async handle(msg: ClientMessage): Promise<void> {
     switch (msg.type) {
-      case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality);
+      case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality, msg.personalityText);
       case 'engine.stop': return this.stop(msg.role);
       case 'engine.go': {
         this.require(msg.role).go(msg.fen, msg.moves, msg.go);
@@ -42,7 +52,10 @@ export class EngineOrchestrator {
     return s;
   }
 
-  private async start(role: EngineRole, engineId: string, options: Record<string, string>, personality?: string): Promise<void> {
+  private async start(
+    role: EngineRole, engineId: string, options: Record<string, string>, personality?: string, personalityText?: string,
+  ): Promise<void> {
+    if (personalityText !== undefined && personalityText.length > MAX_INLINE_PERSONALITY) throw new Error('Personnalité trop volumineuse');
     await this.stop(role);
     const cfg = this.getEngine(engineId);
     if (!cfg) throw new Error('Moteur inconnu');
@@ -56,11 +69,17 @@ export class EngineOrchestrator {
     await proc.start();
     // Seules les options réellement déclarées par le moteur sont appliquées
     const known = new Map(proc.options.map((o) => [o.name.toLowerCase(), o.name]));
-    if (personality) {
-      // La personnalité est injectée option par option ; les options non exposées sont ignorées (et tracées).
-      for (const [name, value] of this.loadPersonality(cfg, personality)) {
+    if (personality || personalityText) {
+      // Un fichier de personnalité est une suite de `setoption`. Rodent masque la plupart de ses paramètres en UCI
+      // tout en les acceptant : pour les dialectes Rodent on envoie donc tout, sans filtrer sur la liste `uci`.
+      const trustFile = cfg.dialect !== 'generic-uci';
+      const pairs: Array<[string, string]> = personalityText
+        ? parsePersonality(personalityText).lines.flatMap((l): Array<[string, string]> => (l.kind === 'option' ? [[l.name, l.value]] : []))
+        : this.loadPersonality(cfg, personality as string);
+      for (const [name, value] of pairs) {
         const real = known.get(name.toLowerCase());
         if (real && real.toLowerCase() !== 'personalityfile') proc.setOption(real, value);
+        else if (trustFile && name.toLowerCase() !== 'personalityfile') proc.setOption(name, value);
         else this.send({ type: 'engine.log', role, direction: 'out', line: `# option ignorée : ${name}` });
       }
     }
@@ -70,7 +89,8 @@ export class EngineOrchestrator {
         await proc.quit();
         throw new Error(`Option inconnue pour ce moteur : ${name}`);
       }
-      proc.setOption(real, value);
+      const spec = proc.options.find((o) => o.name === real);
+      proc.setOption(real, spec?.type === 'spin' ? clampSpin(value, spec.min, spec.max) : value);
     }
     await proc.isReady();
     proc.newGame();

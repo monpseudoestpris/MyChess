@@ -5,7 +5,7 @@ import {
 } from '@rcg/shared';
 import { api, type InspectResult } from '../../services/apiClient';
 import { PersonalityListSidebar } from './PersonalityListSidebar';
-import { PersonalityRadarSummary } from './PersonalityRadarSummary';
+import { PersonalityStyleSliders } from './PersonalityStyleSliders';
 import { PersonalityRawEditor } from './PersonalityRawEditor';
 import { PersonalitySliderGroup, type EditorItem } from './PersonalitySliderGroup';
 
@@ -17,9 +17,9 @@ interface Props {
 const SKIP = new Set(['hash', 'threads', 'ponder', 'multipv', 'personalityfile', 'uci_analysemode', 'clear hash']);
 
 function toItems(catalog: PersonalityCatalogItem[], inspect: InspectResult | null): EditorItem[] {
-  // Après découverte, on ne propose du catalogue que ce que le moteur expose réellement.
-  const exposed = inspect ? new Set(inspect.options.map((o) => o.name.toLowerCase())) : null;
-  const items: EditorItem[] = catalog.filter((c) => !exposed || exposed.has(c.name.toLowerCase()));
+  // Rodent masque l'essentiel de ses paramètres en UCI : le catalogue reste donc toujours affiché,
+  // et la découverte ajoute seulement les options supplémentaires réellement exposées.
+  const items: EditorItem[] = [...catalog];
   if (inspect) {
     const known = new Set(catalog.map((c) => c.name.toLowerCase()));
     for (const o of inspect.options) {
@@ -59,7 +59,7 @@ export function PersonalityStudio({ engines, onUse }: Props) {
     if (!engine) return;
     setCurrent(null); setText(''); setOriginal(''); setInspect(null); setMsg(null);
     refresh(engine.id).catch(() => setFiles([]));
-    api.catalog(engine.dialect === 'generic-uci' ? 'rodent4' : engine.dialect).then(setCatalog).catch(() => setCatalog([]));
+    api.catalog(engine.dialect).then(setCatalog).catch(() => setCatalog([]));
   }, [engine, refresh]);
 
   const open = async (f: PersonalityFileInfo) => {
@@ -70,7 +70,7 @@ export function PersonalityStudio({ engines, onUse }: Props) {
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }); }
   };
 
-  const style = engine?.dialect === 'rodent5' ? 'setoption' : 'bare';
+  const style = 'setoption'; // tous les fichiers Rodent (IV et V) utilisent `setoption name X value Y`
   const doc = useMemo(() => parsePersonality(text), [text]);
   const map = useMemo(() => new Map([...personalityToMap(doc)].map(([k, v]) => [k.toLowerCase(), v])), [doc]);
   const items = useMemo(() => toItems(catalog, inspect), [catalog, inspect]);
@@ -149,24 +149,28 @@ export function PersonalityStudio({ engines, onUse }: Props) {
                     </select>
                   </label>
                   <button className="primary" disabled={!dirty && target === current.origin} onClick={() => save(current.fileName, target, text)}>
-                    Enregistrer{dirty ? ' •' : ''}
+                    Enregistrer{dirty ? <span className="dirty-dot" aria-label="modifications non enregistrées" /> : null}
                   </button>
                 </div>
               </div>
               {target === 'engine' && <p className="note">Écriture dans le dossier du moteur{engine?.dialect === 'rodent4' ? ' (basic.ini sera mis à jour)' : ''}.</p>}
               {tab === 'visual' ? (
                 <div className="studio-visual">
+                  <PersonalityStyleSliders
+                    dialect={engine?.dialect ?? 'generic-uci'}
+                    getValue={(n) => map.get(n.toLowerCase())}
+                    onChange={(names, v) => setText(names.reduce((d, n) => serializePersonality(setPersonalityOption(parsePersonality(d), n, v, style)), text))}
+                  />
                   <PersonalitySliderGroup
                     items={items}
                     getValue={(n) => map.get(n.toLowerCase())}
                     onChange={(n, v) => setText(serializePersonality(setPersonalityOption(doc, n, v, style)))}
                     onReset={(n) => setText(serializePersonality(removePersonalityOption(doc, n)))}
                   />
-                  <PersonalityRadarSummary get={(n, d) => Number(map.get(n.toLowerCase()) ?? d)} />
                 </div>
               ) : <PersonalityRawEditor text={text} original={original} onChange={setText} />}
               <div className="row wrap">
-                <span className="muted small">Jouer avec cette personnalité :</span>
+                <span className="muted small grow-label">Jouer avec cette personnalité :</span>
                 <button disabled={dirty} onClick={() => onUse(engineId, current.fileName, 'white')}>Blancs</button>
                 <button disabled={dirty} onClick={() => onUse(engineId, current.fileName, 'black')}>Noirs</button>
                 {dirty && <span className="muted small">(enregistrez d'abord)</span>}

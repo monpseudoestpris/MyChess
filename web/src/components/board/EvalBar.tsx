@@ -25,7 +25,7 @@ export function EvalBar({ score, turn, orientation }: { score: UciScore | null; 
          style={{ flexDirection: whiteOnBottom ? 'column-reverse' : 'column' }}>
       <div className="evalbar-white" style={{ height: `${share * 100}%` }} />
       <div className="evalbar-black" style={{ flex: 1 }} />
-      <span className="evalbar-label mono" style={{ [whiteOnBottom ? 'bottom' : 'top']: 4 }}>{formatScore(score, turn)}</span>
+      {score && <span className="evalbar-label mono" style={{ [whiteOnBottom ? 'bottom' : 'top']: 4 }}>{formatScore(score, turn)}</span>}
     </div>
   );
 }

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { EngineConfig, PersonalityFileInfo } from '@rcg/shared';
 import { api } from '../../services/apiClient';
-import type { GameSettings, Phase, SideConfig } from '../../state/useChessApp';
+import { Icon } from '../ui/Icon';
+import type { GameSettings, Phase, RandomSetup, SideConfig } from '../../state/useChessApp';
+import { RandomOpponentPanel } from './RandomOpponentPanel';
 
 interface Props {
   engines: EngineConfig[];
@@ -14,6 +16,10 @@ interface Props {
   onUndo: () => void;
   onResign: () => void;
   onOpenEngines: () => void;
+  random: RandomSetup;
+  onRandom: (r: RandomSetup) => void;
+  onDraw: () => void;
+  onStartRandom: () => void;
 }
 
 function SideEditor({ label, side, engines, onChange }: { label: string; side: SideConfig; engines: EngineConfig[]; onChange: (s: SideConfig) => void }) {
@@ -45,15 +51,28 @@ function SideEditor({ label, side, engines, onChange }: { label: string; side: S
 }
 
 export function NewGameControls(p: Props) {
+  const [mode, setMode] = useState<'classic' | 'random'>('classic');
   const { settings: s, phase } = p;
   const active = phase === 'running' || phase === 'paused' || phase === 'starting';
   const missing = (s.white.kind === 'engine' && !s.white.engineId) || (s.black.kind === 'engine' && !s.black.engineId);
   return (
     <section className="panel" aria-label="Partie">
-      <h2>Partie</h2>
-      <SideEditor label="Blancs" side={s.white} engines={p.engines} onChange={(white) => p.onSettings({ ...s, white })} />
-      <SideEditor label="Noirs" side={s.black} engines={p.engines} onChange={(black) => p.onSettings({ ...s, black })} />
-      {p.engines.length === 0 && <p className="note">Aucun moteur configuré. <button className="link" onClick={p.onOpenEngines}>Ajouter Rodent IV / V</button></p>}
+      <div className="row between">
+        <h2>Partie</h2>
+        <div className="seg" role="tablist" aria-label="Type de partie">
+          <button role="tab" aria-selected={mode === 'classic'} className={mode === 'classic' ? 'on' : ''} disabled={active} onClick={() => setMode('classic')}>Classique</button>
+          <button role="tab" aria-selected={mode === 'random'} className={mode === 'random' ? 'on' : ''} disabled={active} onClick={() => setMode('random')}>Aléatoire</button>
+        </div>
+      </div>
+      {mode === 'classic' ? (
+        <>
+          <SideEditor label="Blancs" side={s.white} engines={p.engines} onChange={(white) => p.onSettings({ ...s, white })} />
+          <SideEditor label="Noirs" side={s.black} engines={p.engines} onChange={(black) => p.onSettings({ ...s, black })} />
+          {p.engines.length === 0 && <p className="note">Aucun moteur configuré. <button className="link" onClick={p.onOpenEngines}>Ajouter Rodent IV / V</button></p>}
+        </>
+      ) : (
+        <RandomOpponentPanel engines={p.engines} random={p.random} onRandom={p.onRandom} phase={phase} onDraw={p.onDraw} onStart={p.onStartRandom} />
+      )}
       <div className="form-grid compact">
         <label>Minutes<input type="number" min={0} max={180} value={s.baseMin} onChange={(e) => p.onSettings({ ...s, baseMin: Math.max(0, Number(e.target.value)) })} /></label>
         <label>Incrément (s)<input type="number" min={0} max={60} value={s.incSec} disabled={s.baseMin === 0} onChange={(e) => p.onSettings({ ...s, incSec: Math.max(0, Number(e.target.value)) })} /></label>
@@ -61,11 +80,11 @@ export function NewGameControls(p: Props) {
       </div>
       <p className="muted small">{s.baseMin > 0 ? 'Pendule Fischer.' : 'Pas de pendule : temps fixe par coup pour les moteurs.'}</p>
       <div className="row wrap">
-        <button className="primary" onClick={p.onStart} disabled={missing || phase === 'starting'}>{active ? 'Recommencer' : 'Nouvelle partie'}</button>
-        {(phase === 'running' || phase === 'paused') && <button onClick={p.onPause}>{phase === 'paused' ? 'Reprendre' : 'Pause'}</button>}
-        {active && <button onClick={p.onStop}>Arrêter</button>}
-        <button onClick={p.onUndo} disabled={phase === 'starting'}>↶ Annuler</button>
-        {phase === 'running' && <button onClick={p.onResign}>Abandonner</button>}
+        {mode === 'classic' && <button className="primary" onClick={p.onStart} disabled={missing || phase === 'starting'}><Icon name={active ? 'reset' : 'play'} size={16} />{active ? 'Recommencer' : 'Nouvelle partie'}</button>}
+        {(phase === 'running' || phase === 'paused') && <button onClick={p.onPause}><Icon name={phase === 'paused' ? 'play' : 'pause'} size={16} />{phase === 'paused' ? 'Reprendre' : 'Pause'}</button>}
+        {active && <button onClick={p.onStop}><Icon name="stop" size={16} />Arrêter</button>}
+        <button onClick={p.onUndo} disabled={phase === 'starting'}><Icon name="undo" size={16} /> Annuler</button>
+        {phase === 'running' && <button onClick={p.onResign}><Icon name="flag" size={16} />Abandonner</button>}
       </div>
     </section>
   );

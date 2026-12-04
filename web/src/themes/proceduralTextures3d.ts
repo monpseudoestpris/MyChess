@@ -61,12 +61,15 @@ function paint(spec: SurfaceMaterialSpec, seed: number): HTMLCanvasElement {
   return c;
 }
 
-/** Crée un matériau PBR depuis une spec. `seed` varie la texture entre cases. */
-export function createMaterial(spec: SurfaceMaterialSpec, seed = 1): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({
+/** Crée un matériau PBR (vernis selon la matière) depuis une spec. `seed` varie la texture entre cases. */
+export function createMaterial(spec: SurfaceMaterialSpec, seed = 1): THREE.MeshPhysicalMaterial {
+  const clearcoat = { wood: 0.55, marble: 0.85, slate: 0.12, metal: 0.25, plain: 0 }[spec.kind];
+  const mat = new THREE.MeshPhysicalMaterial({
     color: spec.kind === 'plain' ? spec.base : '#ffffff',
     roughness: spec.roughness,
     metalness: spec.metalness,
+    clearcoat,
+    clearcoatRoughness: spec.kind === 'marble' ? 0.08 : 0.22,
   });
   if (spec.kind !== 'plain') {
     const tex = new THREE.CanvasTexture(paint(spec, seed));

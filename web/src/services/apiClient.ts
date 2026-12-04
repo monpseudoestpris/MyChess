@@ -18,6 +18,8 @@ export const api = {
   listEngines: () => req<EngineConfig[]>('GET', '/engines'),
   addEngine: (e: Omit<EngineConfig, 'id'>) => req<EngineConfig>('POST', '/engines', e),
   removeEngine: (id: string) => req<void>('DELETE', `/engines/${id}`),
+  updateEngine: (id: string, patch: Partial<Pick<EngineConfig, 'name' | 'dialect' | 'allOptions' | 'personalitiesDir'>>) =>
+    req<EngineConfig>('PATCH', `/engines/${id}`, patch),
   inspect: (id: string) => req<InspectResult>('POST', `/engines/${id}/inspect`, {}),
   catalog: (dialect: string) => req<PersonalityCatalogItem[]>('GET', `/catalog/${dialect}`),
   listPersonalities: (id: string) => req<PersonalityFileInfo[]>('GET', `/engines/${id}/personalities`),

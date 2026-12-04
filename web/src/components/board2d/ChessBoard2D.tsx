@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { getBoardTheme } from '../../themes/boardThemes';
-import { PieceSprite2D } from '../../themes/pieceSprites2d';
+import { PieceDefs, PieceSprite2D } from "../../themes/pieceSprites2d";
 import {
   isSquareDark, parseFenPieces, squareToXY, xyToSquare, type BoardMove, type BoardViewProps,
 } from '../board/boardTypes';
@@ -22,7 +22,7 @@ export function ChessBoard2D(p: BoardViewProps) {
   const toBoardXY = (e: { clientX: number; clientY: number }) => {
     const r = svgRef.current?.getBoundingClientRect();
     if (!r) return { x: -1, y: -1 };
-    return { x: ((e.clientX - r.left) / r.width) * 8, y: ((e.clientY - r.top) / r.height) * 8 };
+    return { x: ((e.clientX - r.left) / r.width) * 8.8 - 0.4, y: ((e.clientY - r.top) / r.height) * 8.8 - 0.4 };
   };
 
   const attempt = (from: string, to: string) => {
@@ -77,7 +77,7 @@ export function ChessBoard2D(p: BoardViewProps) {
     <div className="board2d" style={{ background: theme.frameBg }}>
       <svg
         ref={svgRef}
-        viewBox="0 0 8 8"
+        viewBox="-0.4 -0.4 8.8 8.8"
         className="board2d-svg"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -86,6 +86,7 @@ export function ChessBoard2D(p: BoardViewProps) {
         aria-label="Échiquier"
         style={{ touchAction: 'none', cursor: p.interactive ? 'pointer' : 'default' }}
       >
+        <PieceDefs />
         {Array.from({ length: 64 }, (_, i) => {
           const x = i % 8, y = Math.floor(i / 8);
           const sq = xyToSquare(x, y, p.orientation) as string;
@@ -97,11 +98,16 @@ export function ChessBoard2D(p: BoardViewProps) {
               {hl && <rect x={x} y={y} width={1} height={1} fill={theme.lastMoveHighlight} />}
               {p.checkSquare === sq && <rect x={x} y={y} width={1} height={1} fill={theme.checkHighlight} />}
               {selected === sq && <rect x={x} y={y} width={1} height={1} fill={theme.lastMoveHighlight} />}
-              {y === 7 && <text x={x + 0.93} y={y + 0.93} fontSize={0.18} textAnchor="end" fill={dark ? theme.coordDark : theme.coordLight} style={{ pointerEvents: 'none' }}>{files[x]}</text>}
-              {x === 0 && <text x={x + 0.06} y={y + 0.2} fontSize={0.18} fill={dark ? theme.coordDark : theme.coordLight} style={{ pointerEvents: 'none' }}>{ranks[y]}</text>}
             </g>
           );
         })}
+        {/* coordonnées dans la marge, hors des cases (jamais cachées par les pièces) */}
+        {files.split('').map((f, i) => (
+          <text key={`f${f}`} x={i + 0.5} y={8.26} fontSize={0.22} fontWeight={600} textAnchor="middle" fill="#d8cfbd" opacity={0.8} style={{ pointerEvents: 'none' }}>{f}</text>
+        ))}
+        {ranks.split('').map((r, i) => (
+          <text key={`r${r}`} x={-0.2} y={i + 0.5} fontSize={0.22} fontWeight={600} textAnchor="middle" dominantBaseline="central" fill="#d8cfbd" opacity={0.8} style={{ pointerEvents: 'none' }}>{r}</text>
+        ))}
         {pieces.map((pc) => {
           if (drag?.moved && drag.from === pc.square) return null;
           const { x, y } = squareToXY(pc.square, p.orientation);

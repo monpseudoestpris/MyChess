@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { BoardThemeDefinition, PieceColor } from '@rcg/shared';
 import { createMaterial, disposeMaterial } from '../../themes/proceduralTextures3d';
 import { ProceduralStauntonProvider, type PieceSetProvider } from '../../themes/stauntonGeometry3d';
@@ -23,7 +24,7 @@ const ARROW_COLORS = [0x22c55e, 0x38bdf8, 0xf59e0b, 0xa78bfa];
 
 const LIGHT_PRESETS = {
   'studio-warm': { amb: 0xffe9cc, ambI: 0.55, sun: 0xfff1d6, sunI: 2.2, fill: 0x8aa0c0, fillI: 0.5 },
-  'tournament-crisp': { amb: 0xffffff, ambI: 0.8, sun: 0xffffff, sunI: 2.0, fill: 0xdce8ff, fillI: 0.7 },
+  'tournament-crisp': { amb: 0xffffff, ambI: 0.6, sun: 0xffffff, sunI: 1.6, fill: 0xdce8ff, fillI: 0.5 },
   'slate-dramatic': { amb: 0x6b7a90, ambI: 0.35, sun: 0xffe2a8, sunI: 2.8, fill: 0x405070, fillI: 0.4 },
 } as const;
 
@@ -39,7 +40,7 @@ export function worldToSquare(x: number, z: number): string | null {
 export class ChessScene3D {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+  private camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
   private controls: OrbitControls;
   private raf = 0;
   private ro: ResizeObserver;
@@ -62,21 +63,31 @@ export class ChessScene3D {
   private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private dragging: { from: string; obj: THREE.Object3D; moved: boolean } | null = null;
   private disposed = false;
+  private reflectionTex: THREE.Texture | null = null;
 
   constructor(private readonly container: HTMLElement, private readonly cb: SceneCallbacks) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+    // Carte de réflexion neutre (studio) pour les vernis et métaux
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.reflectionTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    Object.assign(this.scene, { environment: this.reflectionTex, environmentIntensity: 0.5 });
+    pmrem.dispose();
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.touchAction = 'none';
     this.scene.add(this.boardGroup, this.lightsGroup, this.pieceGroup, this.overlayGroup);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
-    this.controls.minDistance = 6;
+    this.controls.minDistance = 5;
     this.controls.maxDistance = 22;
-    this.controls.maxPolarAngle = Math.PI / 2.05;
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.08;
+    this.controls.enablePan = false;
+    this.resize();
     this.setCameraPreset('white');
 
     const el = this.renderer.domElement;
@@ -120,6 +131,23 @@ export class ChessScene3D {
     slab.position.y = -0.01 - slabH / 2;
     slab.receiveShadow = true;
     this.boardGroup.add(slab);
+    // table sous le plateau + liseré doré autour des cases
+    const table = createMaterial({ kind: 'plain', base: new THREE.Color(environmentBg).multiplyScalar(1.5).getStyle(), roughness: 0.85, metalness: 0 });
+    const inlay = createMaterial({ kind: 'plain', base: '#c9a24a', roughness: 0.28, metalness: 0.9 });
+    this.materials.push(table, inlay);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), table);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -slabH - 0.012;
+    ground.receiveShadow = true;
+    this.boardGroup.add(ground);
+    this.scene.fog = new THREE.Fog(environmentBg, 16, 38);
+    const inlays: Array<[number, number, number, number]> = [[8.16, 0.07, 0, -4.035], [8.16, 0.07, 0, 4.035], [0.07, 8.16, -4.035, 0], [0.07, 8.16, 4.035, 0]];
+    for (const [iw, id, x, z] of inlays) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(iw, 0.02, id), inlay);
+      bar.position.set(x, 0.0, z);
+      bar.receiveShadow = true;
+      this.boardGroup.add(bar);
+    }
     // liseré surélevé au bord extérieur
     const rimH = 0.12;
     const rims: Array<[number, number, number, number]> = [[9.6, 0.2, 0, -4.7], [9.6, 0.2, 0, 4.7], [0.2, 9.6, -4.7, 0], [0.2, 9.6, 4.7, 0]];
@@ -130,7 +158,7 @@ export class ChessScene3D {
       rim.receiveShadow = true;
       this.boardGroup.add(rim);
     }
-    this.addCoordinates();
+    this.addCoordinates(new THREE.Color(s.frameMaterial.base).getHSL({ h: 0, s: 0, l: 0 }).l > 0.35 ? '#241a06' : '#e8e2d4');
     this.scene.background = new THREE.Color(environmentBg);
     this.applyLighting(lightingPreset);
     this.clearGroup(this.pieceGroup, false);
@@ -138,12 +166,12 @@ export class ChessScene3D {
     if (this.fen) this.setPosition(this.fen, this.lastMove);
   }
 
-  private addCoordinates(): void {
+  private addCoordinates(textColor: string): void {
     const mk = (text: string, x: number, z: number) => {
       const c = document.createElement('canvas');
       c.width = c.height = 64;
       const g = c.getContext('2d') as CanvasRenderingContext2D;
-      g.fillStyle = '#e8e2d4';
+      g.fillStyle = textColor;
       g.font = 'bold 40px sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
@@ -260,8 +288,10 @@ export class ChessScene3D {
 
   // ---------- caméra ----------
   setCameraPreset(p: CameraPreset): void {
-    const pos = { white: [0, 9, 11], black: [0, 9, -11], iso: [8.5, 9, 8.5], top: [0, 15.5, 0.01] }[p];
-    this.camera.position.set(pos[0] as number, pos[1] as number, pos[2] as number);
+    const pos = { white: [0, 8.4, 9.2], black: [0, 8.4, -9.2], iso: [7.2, 8, 7.2], top: [0, 13.5, 0.01] }[p];
+    // Plus la fenêtre est large/courte, plus on recule pour garder le cadre complet.
+    const k = Math.min(1.45, Math.max(1, 1.7 / this.camera.aspect));
+    this.camera.position.set((pos[0] as number) * k, (pos[1] as number) * k, (pos[2] as number) * k);
     this.controls.target.set(0, 0, 0);
     this.controls.update();
   }
@@ -383,6 +413,7 @@ export class ChessScene3D {
     this.clearGroup(this.pieceGroup, false);
     for (const m of this.materials) disposeMaterial(m);
     this.provider.dispose();
+    this.reflectionTex?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     el.remove();
