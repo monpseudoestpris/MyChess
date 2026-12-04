@@ -6,7 +6,7 @@ analyser, et **éditer visuellement les personnalités** de Rodent IV et V. Affi
 ## Démarrage
 
 ```bash
-./launch.sh          # installe les dépendances si besoin, lance backend + frontend (Ctrl+C pour arrêter)
+./launch.sh          # nettoie les anciens runs du projet, installe les dépendances si besoin, lance backend + frontend (Ctrl+C pour arrêter)
 ./launch.sh --open   # idem + ouvre le navigateur
 ```
 

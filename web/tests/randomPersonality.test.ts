@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parsePersonality, personalityToMap } from '@rcg/shared';
-import { generateOpponent, makeRng, slugify } from '../src/domain/randomPersonality';
+import { RODENT4_SPECS, RODENT5_SPECS, generateOpponent, makeRng, slugify } from '../src/domain/randomPersonality';
+import { ARCHETYPES, supports, type ArchetypeId } from '../src/domain/randomArchetypes';
 
 const both = [{ id: 'iv', dialect: 'rodent4' as const }, { id: 'v', dialect: 'rodent5' as const }, { id: 'x', dialect: 'generic-uci' as const }];
+const only = (d: 'rodent4' | 'rodent5') => [{ id: d, dialect: d }];
+const mapOf = (seed: number, d: 'rodent4' | 'rodent5', a: ArchetypeId | 'any' = 'any') =>
+  personalityToMap(parsePersonality(generateOpponent(seed, only(d), a)!.text));
 
 describe('randomPersonality', () => {
   it('est déterministe pour une graine et varie entre graines', () => {
@@ -31,16 +35,98 @@ describe('randomPersonality', () => {
     }
     expect(seen.size).toBe(2);
   });
-  it('produit des valeurs numériques sûres et un nom de fichier valide', () => {
+  it('reste dans les plages réelles observées sur les personnalités fournies', () => {
+    for (let i = 0; i < 300; i++) {
+      for (const [d, specs] of [['rodent4', RODENT4_SPECS], ['rodent5', RODENT5_SPECS]] as const) {
+        const m = mapOf(i * 7919 + 3, d, 'equilibre');
+        for (const [name, min, , , max] of specs) {
+          const v = Number(m.get(name));
+          expect(Number.isFinite(v), `${d} ${name} absent`).toBe(true);
+          expect(v, `${d} ${name}`).toBeGreaterThanOrEqual(min);
+          expect(v, `${d} ${name}`).toBeLessThanOrEqual(max);
+        }
+      }
+    }
+  });
+  it('conserve un matériel cohérent (Pion < Cavalier/Fou < Tour < Dame)', () => {
+    for (let i = 0; i < 500; i++) {
+      const m = mapOf(i * 104729 + 1, 'rodent4');
+      for (const ph of ['Mg', 'Eg']) {
+        const g = (p: string) => Number(m.get(`${p}Value${ph}`));
+        expect(g('Pawn')).toBeLessThan(Math.min(g('Knight'), g('Bishop')));
+        expect(Math.max(g('Knight'), g('Bishop'))).toBeLessThan(g('Rook'));
+        expect(g('Rook')).toBeLessThan(g('Queen'));
+      }
+    }
+  });
+  it('archetypes : plages imposees respectees, valeurs sures et materiel coherent pour chacun', () => {
+    for (const a of ARCHETYPES) {
+      for (const d of ['rodent4', 'rodent5'] as const) {
+        if (!supports(a, d)) continue;
+        for (let i = 0; i < 120; i++) {
+          const o = generateOpponent(i * 31 + 5, only(d), a.id)!;
+          expect(o.archetype.id).toBe(a.id);
+          const m = personalityToMap(parsePersonality(o.text));
+          for (const [name, [lo, hi]] of Object.entries(a[d] ?? {})) {
+            expect(Number(m.get(name)), `${a.id} ${d} ${name}`).toBeGreaterThanOrEqual(lo);
+            expect(Number(m.get(name)), `${a.id} ${d} ${name}`).toBeLessThanOrEqual(hi);
+          }
+          for (const [name, v] of m) {
+            expect(Number.isFinite(Number(v)), `${a.id} ${name}`).toBe(true);
+            if (/Value(Mg|Eg)$/.test(name)) continue; // valeurs de pièces : échelle en centipions, contrôlées plus bas
+            expect(Number(v), `${a.id} ${name}`).toBeLessThanOrEqual(500);
+            expect(Number(v), `${a.id} ${name}`).toBeGreaterThanOrEqual(-256);
+          }
+          if (d === 'rodent4') {
+            for (const ph of ['Mg', 'Eg']) {
+              const g = (p: string) => Number(m.get(`${p}Value${ph}`));
+              expect(g('Pawn'), `${a.id} pion<mineures`).toBeLessThan(Math.min(g('Knight'), g('Bishop')));
+              expect(Math.max(g('Knight'), g('Bishop')), `${a.id} mineures<tour`).toBeLessThan(g('Rook'));
+              expect(g('Rook'), `${a.id} tour<dame`).toBeLessThan(g('Queen'));
+            }
+          } else {
+            expect(Number(m.get('hceWeight')) + Number(m.get('nnueWeight'))).toBe(100);
+            expect(Number(m.get('hceWeight'))).toBeGreaterThanOrEqual(40);
+          }
+        }
+      }
+    }
+  });
+  it('archetypes : les signatures de style sont bien tranchees', () => {
+    const avg = (a: ArchetypeId, d: 'rodent4' | 'rodent5', p: string) =>
+      Array.from({ length: 80 }, (_, i) => Number(mapOf(i + 1, d, a).get(p))).reduce((x, y) => x + y, 0) / 80;
+    expect(avg('defensif', 'rodent4', 'OppAttack')).toBeGreaterThan(avg('defensif', 'rodent4', 'OwnAttack') * 3);
+    expect(avg('agressif', 'rodent4', 'OwnAttack')).toBeGreaterThan(avg('agressif', 'rodent4', 'OppAttack') * 4);
+    expect(avg('pions', 'rodent4', 'KeepPawn')).toBeGreaterThan(15);
+    expect(avg('echangeur', 'rodent4', 'KeepQueen')).toBeLessThan(-20);
+    expect(avg('materialiste', 'rodent4', 'Material')).toBeGreaterThan(125);
+    expect(avg('visseur', 'rodent4', 'Space')).toBeGreaterThan(110);
+    expect(avg('pions', 'rodent5', 'OwnPawns')).toBeGreaterThan(260);
+    expect(avg('agressif', 'rodent5', 'OppSafety')).toBeGreaterThan(avg('defensif', 'rodent5', 'OppSafety') * 2);
+  });
+  it('archetypes : le style Simplificateur exige Rodent IV, le nom reprend le theme', () => {
+    expect(generateOpponent(1, only('rodent5'), 'echangeur')).toBeNull();
+    expect(generateOpponent(1, [{ id: 'v', dialect: 'rodent5' }, { id: 'iv', dialect: 'rodent4' }], 'echangeur')?.engineId).toBe('iv');
+    const o = generateOpponent(7, only('rodent4'), 'defensif')!;
+    const defensive = ARCHETYPES.find((x) => x.id === 'defensif')!.epithets;
+    expect(defensive.some((e) => o.name.endsWith(e))).toBe(true);
+    const kinds = new Set(Array.from({ length: 200 }, (_, i) => generateOpponent(i + 1, both)!.archetype.id));
+    expect(kinds.size).toBeGreaterThanOrEqual(6);
+  });
+  it('varie réellement beaucoup de paramètres (dont garder les pions et les valeurs de pièces)', () => {
+    const distinct = (name: string, d: 'rodent4' | 'rodent5') => new Set(Array.from({ length: 200 }, (_, i) => mapOf(i + 1, d).get(name))).size;
+    for (const p of ['KeepPawn', 'KeepQueen', 'QueenValueMg', 'KnightValueMg', 'DoubledPawnMg', 'Material', 'OwnAttack', 'Space']) {
+      expect(distinct(p, 'rodent4'), p).toBeGreaterThan(4);
+    }
+    for (const p of ['likesClosed', 'OwnPawns', 'forwardness', 'hceWeight', 'OwnSafety']) {
+      expect(distinct(p, 'rodent5'), p).toBeGreaterThan(4);
+    }
+  });
+  it('produit des valeurs numériques et un nom de fichier valide', () => {
     for (let i = 0; i < 100; i++) {
       const o = generateOpponent(i * 7919, both)!;
       expect(o.slug).toMatch(/^[a-z0-9-]{1,40}$/);
-      for (const l of parsePersonality(o.text).lines) {
-        if (l.kind === 'option') {
-          expect(Number.isFinite(Number(l.value))).toBe(true);
-          expect(Math.abs(Number(l.value))).toBeLessThanOrEqual(450);
-        }
-      }
+      for (const l of parsePersonality(o.text).lines) if (l.kind === 'option') expect(Number.isFinite(Number(l.value))).toBe(true);
     }
   });
   it('slugify retire accents et symboles', () => {

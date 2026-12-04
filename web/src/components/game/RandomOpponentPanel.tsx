@@ -3,6 +3,7 @@ import type { EngineConfig } from '@rcg/shared';
 import { api } from '../../services/apiClient';
 import type { Phase, RandomSetup } from '../../state/useChessApp';
 import { Icon } from '../ui/Icon';
+import { ARCHETYPES, type ArchetypeId } from '../../domain/randomArchetypes';
 
 interface Props {
   engines: EngineConfig[];
@@ -22,7 +23,7 @@ function StyleReveal({ style }: { style: { aggressivity: number; solidity: numbe
       {rows.map(([label, v]) => (
         <div key={label} className="bar-row">
           <span className="small">{label}</span>
-          <div className="bar" title={`${v} %`}><div style={{ width: `${Math.min(100, (v / 320) * 100)}%` }} /></div>
+          <div className="bar" title={`${v} %`}><div style={{ width: `${Math.min(100, (v / 400) * 100)}%` }} /></div>
         </div>
       ))}
     </div>
@@ -59,6 +60,14 @@ export function RandomOpponentPanel({ engines, random, onRandom, phase, onDraw, 
           ))}
         </div>
       </div>
+      <div className="row wrap between">
+        <label className="muted small" htmlFor="rnd-style">Style de l'adversaire</label>
+        <select id="rnd-style" value={random.archetype} disabled={inGame}
+          onChange={(e) => onRandom({ ...random, archetype: e.target.value as ArchetypeId | 'any' })}>
+          <option value="any">Au hasard</option>
+          {ARCHETYPES.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+        </select>
+      </div>
       <div className="slider-row">
         <label htmlFor="rnd-elo">Force de l'adversaire <span className="muted small">UCI_Elo</span></label>
         <div className="ctl">
@@ -85,7 +94,8 @@ export function RandomOpponentPanel({ engines, random, onRandom, phase, onDraw, 
 
       {finished && opp && (
         <div className="opp-reveal">
-          <h3>Son style</h3>
+          <h3>Son style : {opp.archetype.label}</h3>
+          <p className="muted small">{opp.archetype.blurb}</p>
           <StyleReveal style={opp.style} />
           <h3>Garder cette personnalité ?</h3>
           <div className="row wrap">

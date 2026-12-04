@@ -8,6 +8,7 @@ import {
 import { flagged, initClock, pause, press, remaining, start as clockStart, type ClockConfig, type ClockState } from '../domain/clockController';
 import type { ArrowSpec, BoardMove } from '../components/board/boardTypes';
 import { generateOpponent, type RandomOpponent } from '../domain/randomPersonality';
+import type { ArchetypeId } from '../domain/randomArchetypes';
 
 export interface SideConfig {
   kind: 'human' | 'engine';
@@ -24,6 +25,8 @@ export interface RandomSetup {
   opp: RandomOpponent | null;
   elo: number;
   side: 'w' | 'b' | 'r';
+  /** 'any' = style tiré au hasard */
+  archetype: ArchetypeId | 'any';
   /** une partie a été lancée contre `opp` (la personnalité est révélée à la fin) */
   played: boolean;
 }
@@ -65,7 +68,7 @@ export function useChessApp() {
   const [showArrows, setShowArrows] = useState(true);
   const [engineScore, setEngineScore] = useState<{ score: UciScore; turn: 'w' | 'b' } | null>(null);
   const [orientation, setOrientation] = useState<'w' | 'b'>('w');
-  const [random, setRandom] = useState<RandomSetup>({ opp: null, elo: 1600, side: 'r', played: false });
+  const [random, setRandom] = useState<RandomSetup>({ opp: null, elo: 1600, side: 'r', archetype: 'any', played: false });
 
   const gameRef = useRef(game); gameRef.current = game;
   const phaseRef = useRef(phase); phaseRef.current = phase;
@@ -238,10 +241,12 @@ export function useChessApp() {
   /** Mode aléatoire : tire un adversaire (nom, moteur Rodent, personnalité) sans le lancer. */
   const drawRandom = useCallback(() => {
     const seed = Math.floor(Math.random() * 2 ** 32);
-    const opp = generateOpponent(seed, engines);
-    if (!opp) { setError('Aucun moteur Rodent IV/V configuré : ajoutez-en un (⚙ Moteurs) et cliquez « Tester ».'); return; }
+    const opp = generateOpponent(seed, engines, random.archetype);
+    if (!opp) { setError(random.archetype === 'any'
+      ? 'Aucun moteur Rodent IV/V configuré : ajoutez-en un (⚙ Moteurs) et cliquez « Tester ».'
+      : "Ce style n'est pas disponible pour vos moteurs (le style Simplificateur n'existe que pour Rodent IV)."); return; }
     setRandom((r) => ({ ...r, opp, played: false }));
-  }, [engines]);
+  }, [engines, random.archetype]);
 
   /** Lance une partie Humain contre l'adversaire tiré (force réglée, personnalité envoyée en ligne). */
   const startRandomGame = useCallback(() => {
