@@ -1,0 +1,91 @@
+import type { ClientMessage, EngineConfig, EngineRole, ServerMessage } from '@rcg/shared';
+import { UciEngineProcess } from '../uci/uciProcess';
+
+type Send = (m: ServerMessage) => void;
+/** Retourne les couples option/valeur d'un fichier de personnalité pour un moteur donné. */
+export type PersonalityLoader = (cfg: EngineConfig, fileName: string) => Array<[string, string]>;
+
+/** Gère un moteur par rôle (white/black/analyzer) pour une connexion WebSocket. */
+export class EngineOrchestrator {
+  private sessions = new Map<EngineRole, UciEngineProcess>();
+
+  constructor(
+    private readonly getEngine: (id: string) => EngineConfig | undefined,
+    private readonly send: Send,
+    private readonly loadPersonality: PersonalityLoader = () => [],
+  ) {}
+
+  async handle(msg: ClientMessage): Promise<void> {
+    switch (msg.type) {
+      case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality);
+      case 'engine.stop': return this.stop(msg.role);
+      case 'engine.go': {
+        this.require(msg.role).go(msg.fen, msg.moves, msg.go);
+        return;
+      }
+      case 'engine.halt': this.require(msg.role).stopSearch(); return;
+      case 'analysis.start': {
+        const eng = this.require('analyzer');
+        const mpv = Math.min(8, Math.max(1, Math.floor(msg.multipv)));
+        if (eng.options.some((o) => o.name.toLowerCase() === 'multipv')) eng.setOption('MultiPV', String(mpv));
+        eng.stopSearch();
+        eng.go(msg.fen, msg.moves, { infinite: true });
+        return;
+      }
+      case 'analysis.stop': this.sessions.get('analyzer')?.stopSearch(); return;
+    }
+  }
+
+  private require(role: EngineRole): UciEngineProcess {
+    const s = this.sessions.get(role);
+    if (!s) throw new Error(`Aucun moteur démarré pour ${role}`);
+    return s;
+  }
+
+  private async start(role: EngineRole, engineId: string, options: Record<string, string>, personality?: string): Promise<void> {
+    await this.stop(role);
+    const cfg = this.getEngine(engineId);
+    if (!cfg) throw new Error('Moteur inconnu');
+    const args = [...cfg.args, ...(cfg.dialect === 'rodent5' && cfg.allOptions ? ['alloptions'] : [])];
+    const proc = new UciEngineProcess({ binaryPath: cfg.binaryPath, args });
+    proc.on('info', (info) => this.send({ type: 'engine.info', role, info }));
+    proc.on('bestmove', (move, ponder) => this.send({ type: 'engine.bestmove', role, move, ...(ponder ? { ponder } : {}) }));
+    proc.on('log', (direction, line) => this.send({ type: 'engine.log', role, direction, line }));
+    proc.on('error', (e) => this.send({ type: 'engine.error', role, message: e.message }));
+    proc.on('exit', () => { this.sessions.delete(role); this.send({ type: 'engine.exit', role }); });
+    await proc.start();
+    // Seules les options réellement déclarées par le moteur sont appliquées
+    const known = new Map(proc.options.map((o) => [o.name.toLowerCase(), o.name]));
+    if (personality) {
+      // La personnalité est injectée option par option ; les options non exposées sont ignorées (et tracées).
+      for (const [name, value] of this.loadPersonality(cfg, personality)) {
+        const real = known.get(name.toLowerCase());
+        if (real && real.toLowerCase() !== 'personalityfile') proc.setOption(real, value);
+        else this.send({ type: 'engine.log', role, direction: 'out', line: `# option ignorée : ${name}` });
+      }
+    }
+    for (const [name, value] of Object.entries(options)) {
+      const real = known.get(name.toLowerCase());
+      if (!real) {
+        await proc.quit();
+        throw new Error(`Option inconnue pour ce moteur : ${name}`);
+      }
+      proc.setOption(real, value);
+    }
+    await proc.isReady();
+    proc.newGame();
+    this.sessions.set(role, proc);
+    this.send({ type: 'engine.ready', role, name: proc.identity.name ?? cfg.name });
+  }
+
+  async stop(role: EngineRole): Promise<void> {
+    const s = this.sessions.get(role);
+    this.sessions.delete(role);
+    if (s) await s.quit();
+  }
+
+  async dispose(): Promise<void> {
+    const roles = Array.from(this.sessions, ([role]) => role);
+    await Promise.all(roles.map((r) => this.stop(r)));
+  }
+}

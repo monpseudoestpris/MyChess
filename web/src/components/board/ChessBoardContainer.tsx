@@ -1,0 +1,50 @@
+import { useRef, useState } from 'react';
+import { listBoardThemes } from '../../themes/boardThemes';
+import { ChessBoard2D } from '../board2d/ChessBoard2D';
+import { ChessBoard3D, type Board3DHandle } from '../board3d/ChessBoard3D';
+import type { BoardViewProps } from './boardTypes';
+
+export type ViewMode = '2d' | '3d';
+
+interface Props extends Omit<BoardViewProps, 'themeId'> {
+  mode: ViewMode;
+  onModeChange: (m: ViewMode) => void;
+  themeId: string;
+  onThemeChange: (id: string) => void;
+  onFlip: () => void;
+}
+
+export function ChessBoardContainer({ mode, onModeChange, themeId, onThemeChange, onFlip, ...view }: Props) {
+  const handle = useRef<Board3DHandle | null>(null);
+  const [, force] = useState(0);
+  const boardProps = { ...view, themeId };
+  return (
+    <div className="board-container">
+      <div className="board-toolbar" role="toolbar" aria-label="Options du plateau">
+        <div className="seg" role="group" aria-label="Mode d'affichage">
+          <button className={mode === '2d' ? 'on' : ''} aria-pressed={mode === '2d'} onClick={() => onModeChange('2d')}>2D</button>
+          <button className={mode === '3d' ? 'on' : ''} aria-pressed={mode === '3d'} onClick={() => { onModeChange('3d'); force((n) => n + 1); }}>3D</button>
+        </div>
+        <label className="field-inline">
+          <span>Plateau</span>
+          <select value={themeId} onChange={(e) => onThemeChange(e.target.value)}>
+            {listBoardThemes().map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+        <button onClick={onFlip} title="Retourner le plateau (F)">⇅ Retourner</button>
+        {mode === '3d' && (
+          <div className="seg" role="group" aria-label="Vues caméra">
+            {(['white', 'black', 'iso', 'top'] as const).map((p) => (
+              <button key={p} onClick={() => handle.current?.setPreset(p)}>{{ white: 'Blancs', black: 'Noirs', iso: 'Iso', top: 'Dessus' }[p]}</button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="board-stage">
+        {mode === '2d'
+          ? <ChessBoard2D {...boardProps} />
+          : <ChessBoard3D {...boardProps} onReady={(h) => { handle.current = h; }} />}
+      </div>
+    </div>
+  );
+}

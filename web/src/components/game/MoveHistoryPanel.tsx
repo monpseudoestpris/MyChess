@@ -1,0 +1,49 @@
+import { useEffect, useRef, type KeyboardEvent as ReactKbEvent } from 'react';
+import type { GameState, GameStatus } from '../../domain/chessGame';
+
+const REASONS: Record<string, string> = {
+  checkmate: 'échec et mat', stalemate: 'pat', repetition: 'triple répétition', 'fifty-moves': 'règle des 50 coups',
+  insufficient: 'matériel insuffisant', timeout: 'chute du drapeau', resign: 'abandon',
+};
+
+export function MoveHistoryPanel({ game, status, onGoto }: { game: GameState; status: GameStatus; onGoto: (ply: number) => void }) {
+  const ref = useRef<HTMLOListElement>(null);
+  useEffect(() => { ref.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }); }, [game.ply]);
+
+  const rows: Array<{ n: number; w?: number; b?: number }> = [];
+  game.moves.forEach((_, i) => {
+    const n = Math.floor(i / 2);
+    (rows[n] ??= { n: n + 1 })[i % 2 === 0 ? 'w' : 'b'] = i + 1;
+  });
+
+  const cell = (ply?: number) => ply === undefined ? <span /> : (
+    <button className="mv mono" aria-current={game.ply === ply} onClick={() => onGoto(ply)}>{(game.moves[ply - 1] as { san: string }).san}</button>
+  );
+
+  const onKeyDown = (e: ReactKbEvent) => {
+    const nav: Record<string, number> = {
+      ArrowLeft: game.ply - 1, ArrowRight: game.ply + 1, Home: 0, End: game.moves.length,
+    };
+    const target = nav[e.code];
+    if (target !== undefined) { e.preventDefault(); onGoto(target); }
+  };
+
+  return (
+    <section className="panel history" aria-label="Coups" tabIndex={0} onKeyDown={onKeyDown}>
+      <h2>Coups</h2>
+      {rows.length === 0 && <p className="muted">Aucun coup joué.</p>}
+      <ol ref={ref} className="moves">
+        {rows.map((r) => <li key={r.n}><span className="num mono">{r.n}.</span>{cell(r.w)}{cell(r.b)}</li>)}
+      </ol>
+      <div className="row nav">
+        <button onClick={() => onGoto(0)} aria-label="Début">⏮</button>
+        <button onClick={() => onGoto(game.ply - 1)} aria-label="Précédent">◀</button>
+        <button onClick={() => onGoto(game.ply + 1)} aria-label="Suivant">▶</button>
+        <button onClick={() => onGoto(game.moves.length)} aria-label="Fin">⏭</button>
+      </div>
+      {status.result !== '*' && (
+        <p className="result" role="status"><strong>{status.result}</strong>{status.reason ? ` — ${REASONS[status.reason]}` : ''}</p>
+      )}
+    </section>
+  );
+}

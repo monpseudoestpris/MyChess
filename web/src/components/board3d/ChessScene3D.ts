@@ -1,0 +1,390 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { BoardThemeDefinition, PieceColor } from '@rcg/shared';
+import { createMaterial, disposeMaterial } from '../../themes/proceduralTextures3d';
+import { ProceduralStauntonProvider, type PieceSetProvider } from '../../themes/stauntonGeometry3d';
+import { parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
+
+const FILES = 'abcdefgh';
+export type CameraPreset = 'white' | 'black' | 'iso' | 'top';
+
+export interface SceneCallbacks {
+  onMove: (m: BoardMove) => void;
+  legalTargets: (from: string) => string[];
+  needsPromotion: (from: string, to: string) => boolean;
+  getHumanSide: () => PieceColor | null;
+  isInteractive: () => boolean;
+  requestPromotion: (from: string, to: string) => void;
+}
+
+interface Tween { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t0: number; dur: number }
+
+const ARROW_COLORS = [0x22c55e, 0x38bdf8, 0xf59e0b, 0xa78bfa];
+
+const LIGHT_PRESETS = {
+  'studio-warm': { amb: 0xffe9cc, ambI: 0.55, sun: 0xfff1d6, sunI: 2.2, fill: 0x8aa0c0, fillI: 0.5 },
+  'tournament-crisp': { amb: 0xffffff, ambI: 0.8, sun: 0xffffff, sunI: 2.0, fill: 0xdce8ff, fillI: 0.7 },
+  'slate-dramatic': { amb: 0x6b7a90, ambI: 0.35, sun: 0xffe2a8, sunI: 2.8, fill: 0x405070, fillI: 0.4 },
+} as const;
+
+export const squareToWorld = (sq: string): THREE.Vector3 =>
+  new THREE.Vector3(FILES.indexOf(sq[0] as string) - 3.5, 0, 3.5 - (Number(sq[1]) - 1));
+
+export function worldToSquare(x: number, z: number): string | null {
+  const f = Math.floor(x + 4), r = Math.floor(4 - z);
+  if (f < 0 || f > 7 || r < 0 || r > 7) return null;
+  return `${FILES[f]}${r + 1}`;
+}
+
+export class ChessScene3D {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+  private controls: OrbitControls;
+  private raf = 0;
+  private ro: ResizeObserver;
+  private provider: PieceSetProvider = new ProceduralStauntonProvider();
+  private boardGroup = new THREE.Group();
+  private lightsGroup = new THREE.Group();
+  private pieceGroup = new THREE.Group();
+  private overlayGroup = new THREE.Group();
+  private pieces = new Map<string, THREE.Object3D>();
+  private materials: THREE.Material[] = [];
+  private pieceMats: { w: THREE.Material; b: THREE.Material } | null = null;
+  private tweens: Tween[] = [];
+  private theme: BoardThemeDefinition | null = null;
+  private fen = '';
+  private selected: string | null = null;
+  private lastMove: { from: string; to: string } | null = null;
+  private checkSquare: string | null = null;
+  private arrows: ArrowSpec[] = [];
+  private raycaster = new THREE.Raycaster();
+  private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private dragging: { from: string; obj: THREE.Object3D; moved: boolean } | null = null;
+  private disposed = false;
+
+  constructor(private readonly container: HTMLElement, private readonly cb: SceneCallbacks) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.style.touchAction = 'none';
+    this.scene.add(this.boardGroup, this.lightsGroup, this.pieceGroup, this.overlayGroup);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.minDistance = 6;
+    this.controls.maxDistance = 22;
+    this.controls.maxPolarAngle = Math.PI / 2.05;
+    this.setCameraPreset('white');
+
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', this.onDown);
+    el.addEventListener('pointermove', this.onMoveEvt);
+    el.addEventListener('pointerup', this.onUp);
+
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(container);
+    this.resize();
+    this.loop();
+  }
+
+  // ---------- thème ----------
+  setTheme(theme: BoardThemeDefinition): void {
+    if (this.theme?.id === theme.id) return;
+    this.theme = theme;
+    this.clearGroup(this.boardGroup, true);
+    for (const m of this.materials) disposeMaterial(m);
+    this.materials = [];
+    const s = theme.scene3d;
+    const { environmentBg, boardBevelHeight, lightingPreset } = s;
+    const light = createMaterial(s.lightSquareMaterial, 11);
+    const dark = createMaterial(s.darkSquareMaterial, 22);
+    const frame = createMaterial(s.frameMaterial, 33);
+    const w = createMaterial(s.whitePieceMaterial, 44);
+    const b = createMaterial(s.blackPieceMaterial, 55);
+    this.materials.push(light, dark, frame, w, b);
+    this.pieceMats = { w, b };
+
+    const sqGeo = new THREE.BoxGeometry(1, 0.2, 1);
+    for (let f = 0; f < 8; f++) for (let r = 0; r < 8; r++) {
+      const mesh = new THREE.Mesh(sqGeo, (f + r) % 2 === 0 ? dark : light);
+      mesh.position.set(f - 3.5, -0.1, 3.5 - r);
+      mesh.receiveShadow = true;
+      this.boardGroup.add(mesh);
+    }
+    // dalle du cadre, juste sous le plan des cases
+    const slabH = boardBevelHeight + 0.2;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(9.6, slabH, 9.6), frame);
+    slab.position.y = -0.01 - slabH / 2;
+    slab.receiveShadow = true;
+    this.boardGroup.add(slab);
+    // liseré surélevé au bord extérieur
+    const rimH = 0.12;
+    const rims: Array<[number, number, number, number]> = [[9.6, 0.2, 0, -4.7], [9.6, 0.2, 0, 4.7], [0.2, 9.6, -4.7, 0], [0.2, 9.6, 4.7, 0]];
+    for (const [rw, rd, x, z] of rims) {
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(rw, rimH, rd), frame);
+      rim.position.set(x, rimH / 2 - 0.01, z);
+      rim.castShadow = true;
+      rim.receiveShadow = true;
+      this.boardGroup.add(rim);
+    }
+    this.addCoordinates();
+    this.scene.background = new THREE.Color(environmentBg);
+    this.applyLighting(lightingPreset);
+    this.clearGroup(this.pieceGroup, false);
+    this.pieces.clear();
+    if (this.fen) this.setPosition(this.fen, this.lastMove);
+  }
+
+  private addCoordinates(): void {
+    const mk = (text: string, x: number, z: number) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d') as CanvasRenderingContext2D;
+      g.fillStyle = '#e8e2d4';
+      g.font = 'bold 40px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, 32, 34);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+      this.materials.push(mat);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), mat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.002, z);
+      this.boardGroup.add(m);
+    };
+    for (let i = 0; i < 8; i++) {
+      mk(FILES[i] as string, i - 3.5, 4.35);
+      mk(FILES[i] as string, i - 3.5, -4.35);
+      mk(String(i + 1), -4.35, 3.5 - i);
+      mk(String(i + 1), 4.35, 3.5 - i);
+    }
+  }
+
+  private applyLighting(preset: keyof typeof LIGHT_PRESETS): void {
+    this.clearGroup(this.lightsGroup, false);
+    const cfg = LIGHT_PRESETS[preset];
+    this.lightsGroup.add(new THREE.AmbientLight(cfg.amb, cfg.ambI));
+    const sun = new THREE.DirectionalLight(cfg.sun, cfg.sunI);
+    sun.position.set(-6, 12, 7);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = sc.bottom = -7; sc.right = sc.top = 7; sc.near = 1; sc.far = 40;
+    sun.shadow.bias = -0.0004;
+    const fill = new THREE.DirectionalLight(cfg.fill, cfg.fillI);
+    fill.position.set(8, 6, -6);
+    this.lightsGroup.add(sun, fill);
+  }
+
+  // ---------- position ----------
+  setPosition(fen: string, lastMove: { from: string; to: string } | null): void {
+    this.fen = fen;
+    this.lastMove = lastMove;
+    if (!this.pieceMats) return;
+    const target = new Map(parseFenPieces(fen).map((p) => [p.square, p]));
+    const old = this.pieces;
+    const next = new Map<string, THREE.Object3D>();
+    const same = (o: THREE.Object3D | undefined, sq: string) => {
+      const t = target.get(sq);
+      return !!o && !!t && o.userData.type === t.type && o.userData.color === t.color;
+    };
+    if (lastMove && same(old.get(lastMove.from), lastMove.to) && !same(old.get(lastMove.to), lastMove.to)) {
+      const obj = old.get(lastMove.from) as THREE.Object3D;
+      old.delete(lastMove.from);
+      this.tweens.push({ obj, from: obj.position.clone(), to: squareToWorld(lastMove.to), t0: performance.now(), dur: 260 });
+      next.set(lastMove.to, obj);
+    }
+    for (const [sq, p] of target) {
+      if (next.has(sq)) continue;
+      const o = old.get(sq);
+      if (same(o, sq)) { next.set(sq, o as THREE.Object3D); old.delete(sq); continue; }
+      const mesh = this.provider.createPiece(p.type, this.pieceMats[p.color]);
+      mesh.userData = { type: p.type, color: p.color };
+      mesh.rotation.y = p.color === 'b' ? Math.PI : 0;
+      mesh.position.copy(squareToWorld(sq));
+      this.pieceGroup.add(mesh);
+      next.set(sq, mesh);
+    }
+    for (const o of old.values()) { this.pieceGroup.remove(o); this.tweens = this.tweens.filter((t) => t.obj !== o); }
+    this.pieces = next;
+    this.selected = null;
+    this.drawOverlay();
+  }
+
+  setHighlights(check: string | null, arrows: ArrowSpec[]): void {
+    this.checkSquare = check;
+    this.arrows = arrows;
+    this.drawOverlay();
+  }
+
+  private drawOverlay(): void {
+    this.clearGroup(this.overlayGroup, true);
+    const flat = (sq: string, color: number, opacity: number) => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.98, 0.98),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.position.copy(squareToWorld(sq)).setY(0.004);
+      this.overlayGroup.add(m);
+    };
+    if (this.lastMove) { flat(this.lastMove.from, 0xffd60a, 0.35); flat(this.lastMove.to, 0xffd60a, 0.45); }
+    if (this.checkSquare) flat(this.checkSquare, 0xdc2626, 0.6);
+    if (this.selected) {
+      flat(this.selected, 0xffd60a, 0.5);
+      for (const t of this.cb.legalTargets(this.selected)) {
+        const dot = new THREE.Mesh(
+          new THREE.CircleGeometry(this.pieces.has(t) ? 0.42 : 0.15, 24),
+          new THREE.MeshBasicMaterial({ color: 0x1b1b1b, transparent: true, opacity: 0.4, depthWrite: false }),
+        );
+        dot.rotation.x = -Math.PI / 2;
+        dot.position.copy(squareToWorld(t)).setY(0.006);
+        this.overlayGroup.add(dot);
+      }
+    }
+    for (const a of this.arrows) {
+      const from = squareToWorld(a.from).setY(0.08), to = squareToWorld(a.to).setY(0.08);
+      const dir = to.clone().sub(from);
+      const len = dir.length();
+      if (len < 0.01) continue;
+      dir.normalize();
+      const color = ARROW_COLORS[Math.min(a.rank, ARROW_COLORS.length - 1)] as number;
+      this.overlayGroup.add(new THREE.ArrowHelper(dir, from, len - 0.1, color, 0.38, 0.3));
+    }
+  }
+
+  // ---------- caméra ----------
+  setCameraPreset(p: CameraPreset): void {
+    const pos = { white: [0, 9, 11], black: [0, 9, -11], iso: [8.5, 9, 8.5], top: [0, 15.5, 0.01] }[p];
+    this.camera.position.set(pos[0] as number, pos[1] as number, pos[2] as number);
+    this.controls.target.set(0, 0, 0);
+    this.controls.update();
+  }
+
+  // ---------- interaction ----------
+  private pickSquare(e: PointerEvent): { sq: string | null; point: THREE.Vector3 | null } {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.plane, hit)) return { sq: null, point: null };
+    return { sq: worldToSquare(hit.x, hit.z), point: hit };
+  }
+
+  private canPick(sq: string): boolean {
+    const o = this.pieces.get(sq);
+    return this.cb.isInteractive() && !!o && o.userData.color === this.cb.getHumanSide();
+  }
+
+  private attempt(from: string, to: string): void {
+    this.selected = null;
+    this.dragging = null;
+    this.controls.enabled = true;
+    if (from !== to && this.cb.legalTargets(from).includes(to)) {
+      if (this.cb.needsPromotion(from, to)) this.cb.requestPromotion(from, to);
+      else this.cb.onMove({ from, to });
+    }
+    this.drawOverlay();
+    this.snapBack();
+  }
+
+  /** Replace toute pièce non animée sur sa case (coup refusé ou en attente de promotion). */
+  private snapBack(): void {
+    for (const [sq, o] of this.pieces) if (!this.tweens.some((t) => t.obj === o)) o.position.copy(squareToWorld(sq));
+  }
+
+  private onDown = (e: PointerEvent): void => {
+    if (!this.cb.isInteractive()) return;
+    const { sq } = this.pickSquare(e);
+    if (!sq) return;
+    if (this.selected && this.cb.legalTargets(this.selected).includes(sq)) { this.attempt(this.selected, sq); return; }
+    if (this.canPick(sq)) {
+      this.selected = sq;
+      this.dragging = { from: sq, obj: this.pieces.get(sq) as THREE.Object3D, moved: false };
+      this.controls.enabled = false;
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+    } else this.selected = null;
+    this.drawOverlay();
+  };
+
+  private onMoveEvt = (e: PointerEvent): void => {
+    if (!this.dragging) return;
+    const { point } = this.pickSquare(e);
+    if (!point) return;
+    this.dragging.moved = true;
+    this.dragging.obj.position.set(point.x, 0.35, point.z);
+  };
+
+  private onUp = (e: PointerEvent): void => {
+    const d = this.dragging;
+    if (!d) return;
+    this.controls.enabled = true;
+    this.dragging = null;
+    const { sq } = this.pickSquare(e);
+    if (d.moved && sq) this.attempt(d.from, sq);
+    else { d.obj.position.copy(squareToWorld(d.from)); this.drawOverlay(); }
+  };
+
+  // ---------- boucle ----------
+  private resize(): void {
+    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private loop = (): void => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const now = performance.now();
+    this.tweens = this.tweens.filter((t) => {
+      const k = Math.min(1, (now - t.t0) / t.dur);
+      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      t.obj.position.lerpVectors(t.from, t.to, e);
+      t.obj.position.y = Math.sin(Math.PI * e) * 0.35;
+      return k < 1;
+    });
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private clearGroup(g: THREE.Group, disposeGeo: boolean): void {
+    for (const child of [...g.children]) {
+      g.remove(child);
+      if (!disposeGeo) continue;
+      child.traverse((o) => {
+        if (o instanceof THREE.ArrowHelper) { o.dispose(); return; }
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        const mat = m.material as THREE.Material | undefined;
+        if (mat && !this.materials.includes(mat)) mat.dispose();
+      });
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.ro.disconnect();
+    const el = this.renderer.domElement;
+    el.removeEventListener('pointerdown', this.onDown);
+    el.removeEventListener('pointermove', this.onMoveEvt);
+    el.removeEventListener('pointerup', this.onUp);
+    this.controls.dispose();
+    this.clearGroup(this.boardGroup, true);
+    this.clearGroup(this.overlayGroup, true);
+    this.clearGroup(this.pieceGroup, false);
+    for (const m of this.materials) disposeMaterial(m);
+    this.provider.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    el.remove();
+  }
+}
