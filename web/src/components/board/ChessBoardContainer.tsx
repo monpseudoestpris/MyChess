@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { listBoardThemes } from '../../themes/boardThemes';
 import { DEFAULT_PIECE_STYLE_ID, listPieceStyles } from '../../themes/pieceStyles';
-import { DEFAULT_PIECE_MODEL_ID, getPieceModel, listPieceModels } from '../../themes/pieceModelRegistry';
+import { DEFAULT_PIECE_MODEL_ID, listPieceModels } from '../../themes/pieceModelRegistry';
 import { ChessBoard2D } from '../board2d/ChessBoard2D';
 import { ChessBoard3D, type Board3DHandle } from '../board3d/ChessBoard3D';
 import type { BoardViewProps } from './boardTypes';
@@ -28,8 +28,6 @@ export function ChessBoardContainer({
 }: Props) {
   const handle = useRef<Board3DHandle | null>(null);
   const [, force] = useState(0);
-  const activeModel = getPieceModel(pieceModelId);
-  const styleDisabled = mode === '3d' && activeModel.usesOwnMaterials;
   const boardProps = { ...view, themeId, pieceStyleId, pieceModelId };
   return (
     <div className="board-container">
@@ -44,9 +42,9 @@ export function ChessBoardContainer({
             {listBoardThemes().map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         </label>
-        <label className="field-inline" title={styleDisabled ? 'Ce modèle 3D utilise ses propres shaders gemmes (Rubis / Saphir)' : undefined}>
+        <label className="field-inline">
           <span>Pièces</span>
-          <select value={pieceStyleId} disabled={styleDisabled} onChange={(e) => onPieceStyleChange(e.target.value)}>
+          <select value={pieceStyleId} onChange={(e) => onPieceStyleChange(e.target.value)}>
             {listPieceStyles().map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>

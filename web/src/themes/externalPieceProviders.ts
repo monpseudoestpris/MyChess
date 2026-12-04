@@ -16,11 +16,30 @@ const TARGET_HEIGHT: Record<PieceType, number> = {
 
 const MAX_FOOTPRINT = 0.84;
 
+function ensureCylindricalUvs(geom: THREE.BufferGeometry): void {
+  if (geom.attributes.uv) return;
+  const pos = geom.attributes.position;
+  if (!pos) return;
+  geom.computeBoundingBox();
+  const box = geom.boundingBox ?? new THREE.Box3();
+  const height = Math.max(box.max.y - box.min.y, 0.001);
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    uvs[i * 2] = Math.atan2(z, x) / (Math.PI * 2) + 0.5;
+    uvs[i * 2 + 1] = (y - box.min.y) / height;
+  }
+  geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
 function centerAndGroundGeometry(geom: THREE.BufferGeometry): THREE.Box3 {
   geom.computeBoundingBox();
   const box = geom.boundingBox ?? new THREE.Box3();
   const center = box.getCenter(new THREE.Vector3());
   geom.translate(-center.x, -box.min.y, -center.z);
+  ensureCylindricalUvs(geom);
   geom.computeBoundingBox();
   geom.computeBoundingSphere();
   return geom.boundingBox ?? new THREE.Box3();
@@ -156,6 +175,12 @@ export class CisAjayGltfPieceProvider implements PieceSetProvider {
         const scale = Math.min(targetH / Math.max(size.y, 0.001), MAX_FOOTPRINT / footprint);
 
         const wrapper = new THREE.Group();
+        root.traverse((node) => {
+          if ((node as THREE.Mesh).isMesh) {
+            const mesh = node as THREE.Mesh;
+            if (mesh.geometry) ensureCylindricalUvs(mesh.geometry);
+          }
+        });
         root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
         root.scale.setScalar(scale);
         if (type === 'n') {

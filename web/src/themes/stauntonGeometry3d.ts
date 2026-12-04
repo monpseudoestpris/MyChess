@@ -11,6 +11,8 @@ export interface PieceSetProvider {
   readonly usesOwnMaterials?: boolean;
   /** Préchargement asynchrone optionnel (modèles externes ou compilation shaders). */
   preload?(renderer: THREE.WebGLRenderer): Promise<void>;
+  /** Applique un jeu de couleurs (pour les fournisseurs à shaders dédiés comme Morph Chess). */
+  setStylePalette?(styleId: string): void;
   /** Origine au centre de la case, base à y=0, hauteur ~ unités de case. */
   createPiece(type: PieceType, material: THREE.Material, color?: PieceColor): THREE.Object3D;
   dispose(): void;

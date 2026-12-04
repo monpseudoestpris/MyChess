@@ -17,7 +17,7 @@ import { PersonalityStudio } from './components/personality/PersonalityStudio';
 import { CompetitionPanel } from './components/competition/CompetitionPanel';
 import { Icon } from './components/ui/Icon';
 import { DEFAULT_PIECE_STYLE_ID } from './themes/pieceStyles';
-import { DEFAULT_PIECE_MODEL_ID } from './themes/pieceModelRegistry';
+import { DEFAULT_PIECE_MODEL_ID, getPieceModel } from './themes/pieceModelRegistry';
 
 type View = 'game' | 'competition' | 'studio';
 
@@ -50,7 +50,13 @@ export function App() {
   const [pieceModelId, setPieceModelId] = useState(() => readPref('mychess.pieceModel3d', DEFAULT_PIECE_MODEL_ID));
   const changeTheme = (id: string) => { setThemeId(id); writePref('mychess.boardTheme', id); };
   const changePieceStyle = (id: string) => { setPieceStyleId(id); writePref('mychess.pieceStyle', id); };
-  const changePieceModel = (id: string) => { setPieceModelId(id); writePref('mychess.pieceModel3d', id); };
+  const changePieceModel = (id: string) => {
+    setPieceModelId(id);
+    writePref('mychess.pieceModel3d', id);
+    const defaultStyle = getPieceModel(id).defaultPieceStyleId;
+    setPieceStyleId(defaultStyle);
+    writePref('mychess.pieceStyle', defaultStyle);
+  };
   const [showEngines, setShowEngines] = useState(false);
   const [showPgn, setShowPgn] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);

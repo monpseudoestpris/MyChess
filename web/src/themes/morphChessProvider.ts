@@ -15,16 +15,34 @@ const TYPE_MAP: Record<PieceType, MorphPieceType> = {
   k: 'king',
 };
 
-const RUBY_PALETTE = {
-  absorption: [0.35, 12, 9] as const,
-  light: [1, 0.025, 0.055] as const,
-  isIdentity: true,
+interface GemTone {
+  absorption: readonly [number, number, number];
+  light: readonly [number, number, number];
+  isIdentity?: boolean;
+}
+
+const GEM_TONES: Record<string, GemTone> = {
+  ruby: { absorption: [0.35, 12, 9], light: [1, 0.025, 0.055], isIdentity: true },
+  sapphire: { absorption: [4.5, 2.6, 1.15], light: [0.12, 0.24, 0.65] },
+  emerald: { absorption: [5.5, 0.55, 4.2], light: [0.08, 0.88, 0.35] },
+  amethyst: { absorption: [1.8, 7.5, 1.1], light: [0.58, 0.18, 0.92] },
+  amber: { absorption: [0.35, 2.1, 10.5], light: [1, 0.62, 0.08] },
+  onyx: { absorption: [5.2, 5.0, 5.6], light: [0.32, 0.3, 0.38] },
+  diamond: { absorption: [0.45, 0.42, 0.38], light: [0.95, 0.96, 1] },
+  gold: { absorption: [0.4, 1.2, 7.5], light: [0.98, 0.78, 0.2] },
+  cobalt: { absorption: [6.0, 2.2, 0.7], light: [0.16, 0.45, 0.95] },
+  jade: { absorption: [3.2, 0.9, 2.8], light: [0.15, 0.65, 0.38] },
 };
 
-const SAPPHIRE_PALETTE = {
-  absorption: [4.5, 2.6, 1.15] as const,
-  light: [0.12, 0.24, 0.65] as const,
-  isIdentity: false,
+const STYLE_TO_GEMS: Record<string, { w: GemTone; b: GemTone }> = {
+  'ruby-sapphire': { w: GEM_TONES.ruby!, b: GEM_TONES.sapphire! },
+  'emerald-amethyst': { w: GEM_TONES.emerald!, b: GEM_TONES.amethyst! },
+  'amber-onyx': { w: GEM_TONES.amber!, b: GEM_TONES.onyx! },
+  'gold-obsidian': { w: GEM_TONES.gold!, b: GEM_TONES.onyx! },
+  'silver-cobalt': { w: GEM_TONES.diamond!, b: GEM_TONES.cobalt! },
+  'marble-jade': { w: GEM_TONES.diamond!, b: GEM_TONES.jade! },
+  'minions-pop': { w: GEM_TONES.amber!, b: GEM_TONES.cobalt! },
+  'wood-boxwood': { w: GEM_TONES.amber!, b: GEM_TONES.ruby! },
 };
 
 const sharedEye = new THREE.Vector3();
@@ -44,11 +62,12 @@ function updateGemUniforms(
     uniforms.bounceLimit.value = 4;
   }
   const color = (this.userData.gemColor as PieceColor | undefined) ?? 'w';
+  const pair = (this.userData.gemPair as { w: GemTone; b: GemTone } | undefined) ?? STYLE_TO_GEMS['ruby-sapphire']!;
+  const pal = color === 'b' ? pair.b : pair.w;
   if (uniforms.sideTone) {
     uniforms.sideTone.value = color === 'b' ? 1 : 0;
   }
   if (uniforms.gemFilter) {
-    const pal = color === 'b' ? SAPPHIRE_PALETTE : RUBY_PALETTE;
     if (pal.isIdentity) {
       (uniforms.gemFilter.value as THREE.Vector3).set(1, 1, 1);
     } else {
@@ -62,7 +81,6 @@ function updateGemUniforms(
     }
   }
   if (uniforms.veinTint) {
-    const pal = color === 'b' ? SAPPHIRE_PALETTE : RUBY_PALETTE;
     (uniforms.veinTint.value as THREE.Vector3).set(pal.light[0], pal.light[1], pal.light[2]);
   }
   mat.uniformsNeedUpdate = true;
@@ -70,7 +88,7 @@ function updateGemUniforms(
 
 /**
  * Fournisseur de pièces 3D pour les gemmes sculptées de Morph Chess (`ruby` et `night-oath`).
- * Blancs = Rubis profond, Noirs = Saphir profond, partageant les shaders compilés par prototype.
+ * S'adapte au jeu de couleurs sélectionné (Rubis/Saphir, Émeraude/Améthyste, Ambre/Onyx, etc.).
  */
 export class MorphPieceSetProvider implements PieceSetProvider {
   readonly id: string;
@@ -78,11 +96,17 @@ export class MorphPieceSetProvider implements PieceSetProvider {
   readonly usesOwnMaterials = true;
   private readonly pieceSet: MorphPieceSet;
   private prototypes = new Map<PieceType, THREE.Group>();
+  private gemPair: { w: GemTone; b: GemTone };
 
   constructor(variant: 'ruby' | 'night-oath') {
     this.id = variant === 'ruby' ? 'morph-ruby' : 'morph-night-oath';
     this.name = variant === 'ruby' ? 'Morph Ruby (gemme)' : 'Morph Night Oath (gemme & or)';
     this.pieceSet = variant === 'ruby' ? rubySet : nightOathSet;
+    this.gemPair = variant === 'ruby' ? STYLE_TO_GEMS['ruby-sapphire']! : STYLE_TO_GEMS['emerald-amethyst']!;
+  }
+
+  setStylePalette(styleId: string): void {
+    this.gemPair = STYLE_TO_GEMS[styleId] ?? STYLE_TO_GEMS['ruby-sapphire']!;
   }
 
   async preload(renderer: THREE.WebGLRenderer): Promise<void> {
@@ -113,10 +137,10 @@ export class MorphPieceSetProvider implements PieceSetProvider {
         const mat = mesh.material as THREE.ShaderMaterial | THREE.Material;
         if ('uniforms' in mat && mat.uniforms?.localEye) {
           mesh.userData.gemColor = color;
+          mesh.userData.gemPair = this.gemPair;
           mesh.onBeforeRender = updateGemUniforms;
         }
-        // Les gemmes translucides n'émettent pas d'ombre opaque dure sur le cristal.
-        mesh.castShadow = !('uniforms' in mat && mat.uniforms?.localEye);
+        mesh.castShadow = true;
         mesh.receiveShadow = true;
       }
     });

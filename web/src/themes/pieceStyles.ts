@@ -140,6 +140,86 @@ const outlineInk: PieceStyleDefinition = {
   },
 };
 
+const rubySapphire: PieceStyleDefinition = {
+  id: 'ruby-sapphire',
+  name: 'Rubis & Saphir',
+  description: 'Rouge rubis profond contre bleu saphir royal.',
+  palette2d: {
+    whiteGradient: ['#ff8fa3', '#c81d4e', '#6b0724'],
+    blackGradient: ['#7aa7ff', '#244799', '#0c1c47'],
+    whiteStroke: '#4a0619',
+    blackStroke: '#07112b',
+    whiteAccent: '#ffd1dc',
+    blackAccent: '#bfd6ff',
+    strokeWidth: 0.015,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'marble', base: '#b81d44', accent: '#750c28', roughness: 0.16, metalness: 0.18 },
+    blackPieceMaterial: { kind: 'marble', base: '#21408c', accent: '#0f2050', roughness: 0.16, metalness: 0.22 },
+  },
+};
+
+const emeraldAmethyst: PieceStyleDefinition = {
+  id: 'emerald-amethyst',
+  name: 'Émeraude & Améthyste',
+  description: 'Vert émeraude lumineux contre violet améthyste.',
+  palette2d: {
+    whiteGradient: ['#8ef0be', '#1c8c5c', '#09422a'],
+    blackGradient: ['#c89cff', '#662ea3', '#2a0f4a'],
+    whiteStroke: '#072e1d',
+    blackStroke: '#1a0730',
+    whiteAccent: '#d6ffea',
+    blackAccent: '#e6d4ff',
+    strokeWidth: 0.015,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'marble', base: '#1d8a5b', accent: '#0d4f32', roughness: 0.16, metalness: 0.16 },
+    blackPieceMaterial: { kind: 'marble', base: '#623099', accent: '#321457', roughness: 0.16, metalness: 0.2 },
+  },
+};
+
+const amberOnyx: PieceStyleDefinition = {
+  id: 'amber-onyx',
+  name: 'Ambre & Onyx',
+  description: 'Ambre miel translucide contre onyx fumé.',
+  palette2d: {
+    whiteGradient: ['#ffe49e', '#d98a1c', '#7c4306'],
+    blackGradient: ['#6e6a70', '#2b282e', '#0d0c0f'],
+    whiteStroke: '#522c04',
+    blackStroke: '#050507',
+    whiteAccent: '#fff0c7',
+    blackAccent: '#d2ced6',
+    strokeWidth: 0.015,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'marble', base: '#d98c24', accent: '#96540b', roughness: 0.18, metalness: 0.2 },
+    blackPieceMaterial: { kind: 'slate', base: '#26242b', accent: '#121016', roughness: 0.24, metalness: 0.25 },
+  },
+};
+
+const minionsPop: PieceStyleDefinition = {
+  id: 'minions-pop',
+  name: 'Or Solaire & Denim',
+  description: 'Jaune solaire vif et bleu denim ludique (idéal pour Minions).',
+  palette2d: {
+    whiteGradient: ['#fff49c', '#f2c729', '#b5880b'],
+    blackGradient: ['#6ca2e8', '#2c5c9e', '#132e57'],
+    whiteStroke: '#5e4404',
+    blackStroke: '#0b1c36',
+    whiteAccent: '#5e4404',
+    blackAccent: '#d6e8ff',
+    strokeWidth: 0.016,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'plain', base: '#f0c428', accent: '#d19f0e', roughness: 0.34, metalness: 0.08 },
+    blackPieceMaterial: { kind: 'slate', base: '#2c5da0', accent: '#1a3b6b', roughness: 0.42, metalness: 0.1 },
+  },
+};
+
 const registry = new Map<string, PieceStyleDefinition>();
 
 export const DEFAULT_PIECE_STYLE_ID = 'classic-ivory';
@@ -165,4 +245,8 @@ export function getPieceStyle(id?: string): PieceStyleDefinition {
   silverCobalt,
   marbleJade,
   outlineInk,
+  rubySapphire,
+  emeraldAmethyst,
+  amberOnyx,
+  minionsPop,
 ].forEach(registerPieceStyle);

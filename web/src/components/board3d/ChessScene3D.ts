@@ -26,9 +26,9 @@ interface Tween { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t
 const ARROW_COLORS = [0x22c55e, 0x38bdf8, 0xf59e0b, 0xa78bfa];
 
 const LIGHT_PRESETS = {
-  'studio-warm': { amb: 0xffe9cc, ambI: 0.55, sun: 0xfff1d6, sunI: 2.2, fill: 0x8aa0c0, fillI: 0.5 },
-  'tournament-crisp': { amb: 0xffffff, ambI: 0.6, sun: 0xffffff, sunI: 1.6, fill: 0xdce8ff, fillI: 0.5 },
-  'slate-dramatic': { amb: 0x6b7a90, ambI: 0.35, sun: 0xffe2a8, sunI: 2.8, fill: 0x405070, fillI: 0.4 },
+  'studio-warm': { amb: 0xffe9cc, ambI: 0.28, sun: 0xfff1d6, sunI: 2.7, fill: 0x8aa0c0, fillI: 0.32 },
+  'tournament-crisp': { amb: 0xffffff, ambI: 0.32, sun: 0xffffff, sunI: 2.3, fill: 0xdce8ff, fillI: 0.32 },
+  'slate-dramatic': { amb: 0x6b7a90, ambI: 0.22, sun: 0xffe2a8, sunI: 3.1, fill: 0x405070, fillI: 0.26 },
 } as const;
 
 export const squareToWorld = (sq: string): THREE.Vector3 =>
@@ -73,6 +73,8 @@ export class ChessScene3D {
   private dragging: { from: string; obj: THREE.Object3D; moved: boolean } | null = null;
   private disposed = false;
   private reflectionTex: THREE.Texture | null = null;
+  private contactShadowGeo: THREE.PlaneGeometry;
+  private contactShadowMat: THREE.MeshBasicMaterial;
 
   constructor(private readonly container: HTMLElement, private readonly cb: SceneCallbacks) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -84,8 +86,24 @@ export class ChessScene3D {
     // Carte de réflexion neutre (studio) pour les vernis et métaux
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.reflectionTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    Object.assign(this.scene, { environment: this.reflectionTex, environmentIntensity: 0.5 });
+    Object.assign(this.scene, { environment: this.reflectionTex, environmentIntensity: 0.35 });
     pmrem.dispose();
+    // Ombre de contact douce partagée sous la base de chaque pièce
+    const csCanvas = document.createElement('canvas');
+    csCanvas.width = csCanvas.height = 128;
+    const csCtx = csCanvas.getContext('2d') as CanvasRenderingContext2D;
+    const grad = csCtx.createRadialGradient(64, 64, 10, 64, 64, 60);
+    grad.addColorStop(0, 'rgba(0,0,0,0.46)');
+    grad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    csCtx.fillStyle = grad;
+    csCtx.fillRect(0, 0, 128, 128);
+    const csTex = new THREE.CanvasTexture(csCanvas);
+    this.contactShadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
+    this.contactShadowMat = new THREE.MeshBasicMaterial({
+      map: csTex, transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    });
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.touchAction = 'none';
     this.scene.add(this.boardGroup, this.lightsGroup, this.pieceGroup, this.overlayGroup);
@@ -131,6 +149,14 @@ export class ChessScene3D {
       this.surfaceY = board3d.surfaceHeight;
       this.plane.constant = -this.surfaceY;
       this.boardGroup.add(board3d.group);
+      // Plan ShadowMaterial transparent pour recevoir les ombres portées même sur les shaders custom (ex. Dusk Mirror)
+      const shadowCatcherMat = new THREE.ShadowMaterial({ opacity: 0.42 });
+      this.materials.push(shadowCatcherMat);
+      const shadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), shadowCatcherMat);
+      shadowCatcher.rotation.x = -Math.PI / 2;
+      shadowCatcher.position.y = this.surfaceY + 0.0015;
+      shadowCatcher.receiveShadow = true;
+      this.boardGroup.add(shadowCatcher);
       const table = createMaterial({ kind: 'plain', base: environmentBg, roughness: 0.9, metalness: 0 });
       this.materials.push(table);
       const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), table);
@@ -142,14 +168,16 @@ export class ChessScene3D {
     } else {
       this.surfaceY = 0;
       this.plane.constant = 0;
-      const light = createMaterial(s.lightSquareMaterial, 11);
-      const dark = createMaterial(s.darkSquareMaterial, 22);
-      const frame = createMaterial(s.frameMaterial, 33);
-      this.materials.push(light, dark, frame);
+      const lights = [11, 12, 13, 14].map((seed) => createMaterial(s.lightSquareMaterial, seed));
+      const darks = [21, 22, 23, 24].map((seed) => createMaterial(s.darkSquareMaterial, seed));
+      const frame = createMaterial(s.frameMaterial, 33, 3);
+      this.materials.push(...lights, ...darks, frame);
 
       const sqGeo = new THREE.BoxGeometry(1, 0.2, 1);
       for (let f = 0; f < 8; f++) for (let r = 0; r < 8; r++) {
-        const mesh = new THREE.Mesh(sqGeo, (f + r) % 2 === 0 ? dark : light);
+        const variant = (f * 3 + r * 5) & 3;
+        const mat = (f + r) % 2 === 0 ? darks[variant]! : lights[variant]!;
+        const mesh = new THREE.Mesh(sqGeo, mat);
         mesh.position.set(f - 3.5, -0.1, 3.5 - r);
         mesh.receiveShadow = true;
         this.boardGroup.add(mesh);
@@ -158,6 +186,7 @@ export class ChessScene3D {
       const slabH = boardBevelHeight + 0.2;
       const slab = new THREE.Mesh(new THREE.BoxGeometry(9.6, slabH, 9.6), frame);
       slab.position.y = -0.01 - slabH / 2;
+      slab.castShadow = true;
       slab.receiveShadow = true;
       this.boardGroup.add(slab);
       // table sous le plateau + liseré doré autour des cases
@@ -213,6 +242,7 @@ export class ChessScene3D {
     }
     if (this.disposed || gen !== this.modelLoadGen) return;
     this.provider = next;
+    if (this.pieceStyle) this.provider.setStylePalette?.(this.pieceStyle.id);
     this.clearGroup(this.pieceGroup, false);
     this.pieces.clear();
     if (this.fen) this.setPosition(this.fen, this.lastMove);
@@ -221,6 +251,7 @@ export class ChessScene3D {
   setPieceStyle(style: PieceStyleDefinition): void {
     if (this.pieceStyle?.id === style.id) return;
     this.pieceStyle = style;
+    this.provider.setStylePalette?.(style.id);
     this.applyPieceMaterials();
     this.clearGroup(this.pieceGroup, false);
     this.pieces.clear();
@@ -231,8 +262,8 @@ export class ChessScene3D {
     const src = this.pieceStyle?.scene3d ?? this.theme?.scene3d;
     if (!src) return;
     for (const m of this.pieceMaterials) disposeMaterial(m);
-    const w = createMaterial(src.whitePieceMaterial, 44);
-    const b = createMaterial(src.blackPieceMaterial, 55);
+    const w = createMaterial(src.whitePieceMaterial, 44, 2);
+    const b = createMaterial(src.blackPieceMaterial, 55, 2);
     this.pieceMaterials = [w, b];
     this.pieceMats = { w, b };
   }
@@ -269,12 +300,14 @@ export class ChessScene3D {
     const cfg = LIGHT_PRESETS[preset];
     this.lightsGroup.add(new THREE.AmbientLight(cfg.amb, cfg.ambI));
     const sun = new THREE.DirectionalLight(cfg.sun, cfg.sunI);
-    sun.position.set(-6, 12, 7);
+    sun.position.set(-7.5, 9.2, 6.2);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
-    sc.left = sc.bottom = -7; sc.right = sc.top = 7; sc.near = 1; sc.far = 40;
-    sun.shadow.bias = -0.0004;
+    sc.left = sc.bottom = -7.5; sc.right = sc.top = 7.5; sc.near = 1; sc.far = 35;
+    sun.shadow.bias = -0.0003;
+    sun.shadow.normalBias = 0.025;
+    sun.shadow.radius = 2.5;
     const fill = new THREE.DirectionalLight(cfg.fill, cfg.fillI);
     fill.position.set(8, 6, -6);
     this.lightsGroup.add(sun, fill);
@@ -309,6 +342,11 @@ export class ChessScene3D {
       const o = old.get(sq);
       if (same(o, sq)) { next.set(sq, o as THREE.Object3D); old.delete(sq); continue; }
       const mesh = this.provider.createPiece(p.type, this.pieceMats[p.color], p.color);
+      const contact = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
+      contact.rotation.x = -Math.PI / 2;
+      contact.position.y = 0.002;
+      contact.renderOrder = 1;
+      mesh.add(contact);
       mesh.userData = { type: p.type, color: p.color };
       mesh.rotation.y = p.color === 'b' ? Math.PI : 0;
       mesh.position.copy(this.squarePos(sq));
@@ -497,6 +535,9 @@ export class ChessScene3D {
     for (const m of this.pieceMaterials) disposeMaterial(m);
     for (const p of this.providerCache.values()) p.dispose();
     this.providerCache.clear();
+    this.contactShadowGeo.dispose();
+    this.contactShadowMat.map?.dispose();
+    this.contactShadowMat.dispose();
     this.reflectionTex?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

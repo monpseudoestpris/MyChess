@@ -6,8 +6,10 @@ export interface PieceModelDefinition {
   description: string;
   source: string;
   kind: PieceModelKind;
-  /** true lorsque le modèle fournit ses propres shaders/matériaux (ex. gemmes Morph Chess). */
+  /** true lorsque le modèle utilise ses propres shaders gemmes (teintés selon le style choisi). */
   usesOwnMaterials: boolean;
+  /** Jeu de couleurs appliqué par défaut lors de la sélection de ce modèle 3D. */
+  defaultPieceStyleId: string;
 }
 
 export const DEFAULT_PIECE_MODEL_ID = 'procedural-staunton';
@@ -20,6 +22,7 @@ const MODELS: readonly PieceModelDefinition[] = [
     source: 'MyChess',
     kind: 'procedural',
     usesOwnMaterials: false,
+    defaultPieceStyleId: 'classic-ivory',
   },
   {
     id: 'ibra-classic',
@@ -28,6 +31,7 @@ const MODELS: readonly PieceModelDefinition[] = [
     source: 'ibra-kdbra/Chessboard-three.js',
     kind: 'ibra-json',
     usesOwnMaterials: false,
+    defaultPieceStyleId: 'wood-boxwood',
   },
   {
     id: 'ibra-iconic',
@@ -36,6 +40,7 @@ const MODELS: readonly PieceModelDefinition[] = [
     source: 'ibra-kdbra/Chessboard-three.js',
     kind: 'ibra-json',
     usesOwnMaterials: false,
+    defaultPieceStyleId: 'silver-cobalt',
   },
   {
     id: 'ibra-minions',
@@ -44,6 +49,7 @@ const MODELS: readonly PieceModelDefinition[] = [
     source: 'ibra-kdbra/Chessboard-three.js',
     kind: 'ibra-json',
     usesOwnMaterials: false,
+    defaultPieceStyleId: 'minions-pop',
   },
   {
     id: 'cis-ajay-gltf',
@@ -52,6 +58,7 @@ const MODELS: readonly PieceModelDefinition[] = [
     source: 'CIS-Ajay/chess_threeJs',
     kind: 'cis-ajay-gltf',
     usesOwnMaterials: false,
+    defaultPieceStyleId: 'gold-obsidian',
   },
   {
     id: 'morph-ruby',
@@ -60,14 +67,16 @@ const MODELS: readonly PieceModelDefinition[] = [
     source: 'AmethystineAlpaca/morph-chess',
     kind: 'morph-gem',
     usesOwnMaterials: true,
+    defaultPieceStyleId: 'ruby-sapphire',
   },
   {
     id: 'morph-night-oath',
     name: 'Morph Night Oath (gemme & or)',
-    description: 'Gemmes Rubis & Saphir serties d’or champagne',
+    description: 'Gemmes facettées serties d’or champagne',
     source: 'AmethystineAlpaca/morph-chess',
     kind: 'morph-gem',
     usesOwnMaterials: true,
+    defaultPieceStyleId: 'emerald-amethyst',
   },
 ];
 
