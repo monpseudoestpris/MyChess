@@ -4,6 +4,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { BoardThemeDefinition, PieceColor, PieceStyleDefinition } from '@rcg/shared';
 import { createMaterial, disposeMaterial } from '../../themes/proceduralTextures3d';
 import { ProceduralStauntonProvider, type PieceSetProvider } from '../../themes/stauntonGeometry3d';
+import { createPieceSetProvider } from '../../themes/pieceModelFactory';
+import { DEFAULT_PIECE_MODEL_ID } from '../../themes/pieceModelRegistry';
+import { createMorphBoard3D, type CustomBoard3DInstance } from '../../themes/morphChessProvider';
 import { parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
 
 const FILES = 'abcdefgh';
@@ -45,6 +48,10 @@ export class ChessScene3D {
   private raf = 0;
   private ro: ResizeObserver;
   private provider: PieceSetProvider = new ProceduralStauntonProvider();
+  private providerCache = new Map<string, PieceSetProvider>([[DEFAULT_PIECE_MODEL_ID, this.provider]]);
+  private modelLoadGen = 0;
+  private customBoard: CustomBoard3DInstance | null = null;
+  private surfaceY = 0;
   private boardGroup = new THREE.Group();
   private lightsGroup = new THREE.Group();
   private pieceGroup = new THREE.Group();
@@ -107,60 +114,105 @@ export class ChessScene3D {
   setTheme(theme: BoardThemeDefinition): void {
     if (this.theme?.id === theme.id) return;
     this.theme = theme;
+    if (this.customBoard) {
+      this.customBoard.dispose();
+      this.customBoard = null;
+    }
     this.clearGroup(this.boardGroup, true);
     for (const m of this.materials) disposeMaterial(m);
     this.materials = [];
     const s = theme.scene3d;
     const { environmentBg, boardBevelHeight, lightingPreset } = s;
-    const light = createMaterial(s.lightSquareMaterial, 11);
-    const dark = createMaterial(s.darkSquareMaterial, 22);
-    const frame = createMaterial(s.frameMaterial, 33);
-    this.materials.push(light, dark, frame);
     this.applyPieceMaterials();
 
-    const sqGeo = new THREE.BoxGeometry(1, 0.2, 1);
-    for (let f = 0; f < 8; f++) for (let r = 0; r < 8; r++) {
-      const mesh = new THREE.Mesh(sqGeo, (f + r) % 2 === 0 ? dark : light);
-      mesh.position.set(f - 3.5, -0.1, 3.5 - r);
-      mesh.receiveShadow = true;
-      this.boardGroup.add(mesh);
+    if (s.customBoard3d) {
+      const board3d = createMorphBoard3D(s.customBoard3d, this.renderer);
+      this.customBoard = board3d;
+      this.surfaceY = board3d.surfaceHeight;
+      this.plane.constant = -this.surfaceY;
+      this.boardGroup.add(board3d.group);
+      const table = createMaterial({ kind: 'plain', base: environmentBg, roughness: 0.9, metalness: 0 });
+      this.materials.push(table);
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), table);
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -0.73;
+      ground.receiveShadow = true;
+      this.boardGroup.add(ground);
+      this.scene.fog = null;
+    } else {
+      this.surfaceY = 0;
+      this.plane.constant = 0;
+      const light = createMaterial(s.lightSquareMaterial, 11);
+      const dark = createMaterial(s.darkSquareMaterial, 22);
+      const frame = createMaterial(s.frameMaterial, 33);
+      this.materials.push(light, dark, frame);
+
+      const sqGeo = new THREE.BoxGeometry(1, 0.2, 1);
+      for (let f = 0; f < 8; f++) for (let r = 0; r < 8; r++) {
+        const mesh = new THREE.Mesh(sqGeo, (f + r) % 2 === 0 ? dark : light);
+        mesh.position.set(f - 3.5, -0.1, 3.5 - r);
+        mesh.receiveShadow = true;
+        this.boardGroup.add(mesh);
+      }
+      // dalle du cadre, juste sous le plan des cases
+      const slabH = boardBevelHeight + 0.2;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(9.6, slabH, 9.6), frame);
+      slab.position.y = -0.01 - slabH / 2;
+      slab.receiveShadow = true;
+      this.boardGroup.add(slab);
+      // table sous le plateau + liseré doré autour des cases
+      const table = createMaterial({ kind: 'plain', base: new THREE.Color(environmentBg).multiplyScalar(1.5).getStyle(), roughness: 0.85, metalness: 0 });
+      const inlay = createMaterial({ kind: 'plain', base: '#c9a24a', roughness: 0.28, metalness: 0.9 });
+      this.materials.push(table, inlay);
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), table);
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -slabH - 0.012;
+      ground.receiveShadow = true;
+      this.boardGroup.add(ground);
+      this.scene.fog = new THREE.Fog(environmentBg, 16, 38);
+      const inlays: Array<[number, number, number, number]> = [[8.16, 0.07, 0, -4.035], [8.16, 0.07, 0, 4.035], [0.07, 8.16, -4.035, 0], [0.07, 8.16, 4.035, 0]];
+      for (const [iw, id, x, z] of inlays) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(iw, 0.02, id), inlay);
+        bar.position.set(x, 0.0, z);
+        bar.receiveShadow = true;
+        this.boardGroup.add(bar);
+      }
+      // liseré surélevé au bord extérieur
+      const rimH = 0.12;
+      const rims: Array<[number, number, number, number]> = [[9.6, 0.2, 0, -4.7], [9.6, 0.2, 0, 4.7], [0.2, 9.6, -4.7, 0], [0.2, 9.6, 4.7, 0]];
+      for (const [rw, rd, x, z] of rims) {
+        const rim = new THREE.Mesh(new THREE.BoxGeometry(rw, rimH, rd), frame);
+        rim.position.set(x, rimH / 2 - 0.01, z);
+        rim.castShadow = true;
+        rim.receiveShadow = true;
+        this.boardGroup.add(rim);
+      }
+      this.addCoordinates(new THREE.Color(s.frameMaterial.base).getHSL({ h: 0, s: 0, l: 0 }).l > 0.35 ? '#241a06' : '#e8e2d4');
     }
-    // dalle du cadre, juste sous le plan des cases
-    const slabH = boardBevelHeight + 0.2;
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(9.6, slabH, 9.6), frame);
-    slab.position.y = -0.01 - slabH / 2;
-    slab.receiveShadow = true;
-    this.boardGroup.add(slab);
-    // table sous le plateau + liseré doré autour des cases
-    const table = createMaterial({ kind: 'plain', base: new THREE.Color(environmentBg).multiplyScalar(1.5).getStyle(), roughness: 0.85, metalness: 0 });
-    const inlay = createMaterial({ kind: 'plain', base: '#c9a24a', roughness: 0.28, metalness: 0.9 });
-    this.materials.push(table, inlay);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), table);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -slabH - 0.012;
-    ground.receiveShadow = true;
-    this.boardGroup.add(ground);
-    this.scene.fog = new THREE.Fog(environmentBg, 16, 38);
-    const inlays: Array<[number, number, number, number]> = [[8.16, 0.07, 0, -4.035], [8.16, 0.07, 0, 4.035], [0.07, 8.16, -4.035, 0], [0.07, 8.16, 4.035, 0]];
-    for (const [iw, id, x, z] of inlays) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(iw, 0.02, id), inlay);
-      bar.position.set(x, 0.0, z);
-      bar.receiveShadow = true;
-      this.boardGroup.add(bar);
-    }
-    // liseré surélevé au bord extérieur
-    const rimH = 0.12;
-    const rims: Array<[number, number, number, number]> = [[9.6, 0.2, 0, -4.7], [9.6, 0.2, 0, 4.7], [0.2, 9.6, -4.7, 0], [0.2, 9.6, 4.7, 0]];
-    for (const [rw, rd, x, z] of rims) {
-      const rim = new THREE.Mesh(new THREE.BoxGeometry(rw, rimH, rd), frame);
-      rim.position.set(x, rimH / 2 - 0.01, z);
-      rim.castShadow = true;
-      rim.receiveShadow = true;
-      this.boardGroup.add(rim);
-    }
-    this.addCoordinates(new THREE.Color(s.frameMaterial.base).getHSL({ h: 0, s: 0, l: 0 }).l > 0.35 ? '#241a06' : '#e8e2d4');
+
     this.scene.background = new THREE.Color(environmentBg);
     this.applyLighting(lightingPreset);
+    this.clearGroup(this.pieceGroup, false);
+    this.pieces.clear();
+    if (this.fen) this.setPosition(this.fen, this.lastMove);
+  }
+
+  async setPieceModel(modelId: string): Promise<void> {
+    if (this.provider.id === modelId) return;
+    const gen = ++this.modelLoadGen;
+    let next = this.providerCache.get(modelId);
+    if (!next) {
+      next = createPieceSetProvider(modelId);
+      this.providerCache.set(modelId, next);
+    }
+    try {
+      if (next.preload) await next.preload(this.renderer);
+    } catch (err) {
+      console.error(`Échec du chargement du modèle 3D "${modelId}" :`, err);
+      return;
+    }
+    if (this.disposed || gen !== this.modelLoadGen) return;
+    this.provider = next;
     this.clearGroup(this.pieceGroup, false);
     this.pieces.clear();
     if (this.fen) this.setPosition(this.fen, this.lastMove);
@@ -228,6 +280,12 @@ export class ChessScene3D {
     this.lightsGroup.add(sun, fill);
   }
 
+  private squarePos(sq: string, dy = 0): THREE.Vector3 {
+    const v = squareToWorld(sq);
+    v.y = this.surfaceY + dy;
+    return v;
+  }
+
   // ---------- position ----------
   setPosition(fen: string, lastMove: { from: string; to: string } | null): void {
     this.fen = fen;
@@ -243,17 +301,17 @@ export class ChessScene3D {
     if (lastMove && same(old.get(lastMove.from), lastMove.to) && !same(old.get(lastMove.to), lastMove.to)) {
       const obj = old.get(lastMove.from) as THREE.Object3D;
       old.delete(lastMove.from);
-      this.tweens.push({ obj, from: obj.position.clone(), to: squareToWorld(lastMove.to), t0: performance.now(), dur: 260 });
+      this.tweens.push({ obj, from: obj.position.clone(), to: this.squarePos(lastMove.to), t0: performance.now(), dur: 260 });
       next.set(lastMove.to, obj);
     }
     for (const [sq, p] of target) {
       if (next.has(sq)) continue;
       const o = old.get(sq);
       if (same(o, sq)) { next.set(sq, o as THREE.Object3D); old.delete(sq); continue; }
-      const mesh = this.provider.createPiece(p.type, this.pieceMats[p.color]);
+      const mesh = this.provider.createPiece(p.type, this.pieceMats[p.color], p.color);
       mesh.userData = { type: p.type, color: p.color };
       mesh.rotation.y = p.color === 'b' ? Math.PI : 0;
-      mesh.position.copy(squareToWorld(sq));
+      mesh.position.copy(this.squarePos(sq));
       this.pieceGroup.add(mesh);
       next.set(sq, mesh);
     }
@@ -277,7 +335,7 @@ export class ChessScene3D {
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
       );
       m.rotation.x = -Math.PI / 2;
-      m.position.copy(squareToWorld(sq)).setY(0.004);
+      m.position.copy(this.squarePos(sq, 0.004));
       this.overlayGroup.add(m);
     };
     if (this.lastMove) { flat(this.lastMove.from, 0xffd60a, 0.35); flat(this.lastMove.to, 0xffd60a, 0.45); }
@@ -290,12 +348,12 @@ export class ChessScene3D {
           new THREE.MeshBasicMaterial({ color: 0x1b1b1b, transparent: true, opacity: 0.4, depthWrite: false }),
         );
         dot.rotation.x = -Math.PI / 2;
-        dot.position.copy(squareToWorld(t)).setY(0.006);
+        dot.position.copy(this.squarePos(t, 0.006));
         this.overlayGroup.add(dot);
       }
     }
     for (const a of this.arrows) {
-      const from = squareToWorld(a.from).setY(0.08), to = squareToWorld(a.to).setY(0.08);
+      const from = this.squarePos(a.from, 0.08), to = this.squarePos(a.to, 0.08);
       const dir = to.clone().sub(from);
       const len = dir.length();
       if (len < 0.01) continue;
@@ -344,7 +402,7 @@ export class ChessScene3D {
 
   /** Replace toute pièce non animée sur sa case (coup refusé ou en attente de promotion). */
   private snapBack(): void {
-    for (const [sq, o] of this.pieces) if (!this.tweens.some((t) => t.obj === o)) o.position.copy(squareToWorld(sq));
+    for (const [sq, o] of this.pieces) if (!this.tweens.some((t) => t.obj === o)) o.position.copy(this.squarePos(sq));
   }
 
   private onDown = (e: PointerEvent): void => {
@@ -366,7 +424,7 @@ export class ChessScene3D {
     const { point } = this.pickSquare(e);
     if (!point) return;
     this.dragging.moved = true;
-    this.dragging.obj.position.set(point.x, 0.35, point.z);
+    this.dragging.obj.position.set(point.x, this.surfaceY + 0.35, point.z);
   };
 
   private onUp = (e: PointerEvent): void => {
@@ -376,7 +434,7 @@ export class ChessScene3D {
     this.dragging = null;
     const { sq } = this.pickSquare(e);
     if (d.moved && sq) this.attempt(d.from, sq);
-    else { d.obj.position.copy(squareToWorld(d.from)); this.drawOverlay(); }
+    else { d.obj.position.copy(this.squarePos(d.from)); this.drawOverlay(); }
   };
 
   // ---------- boucle ----------
@@ -393,11 +451,12 @@ export class ChessScene3D {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now();
+    this.customBoard?.update?.(now * 0.001);
     this.tweens = this.tweens.filter((t) => {
       const k = Math.min(1, (now - t.t0) / t.dur);
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       t.obj.position.lerpVectors(t.from, t.to, e);
-      t.obj.position.y = Math.sin(Math.PI * e) * 0.35;
+      t.obj.position.y = this.surfaceY + Math.sin(Math.PI * e) * 0.35;
       return k < 1;
     });
     this.controls.update();
@@ -427,12 +486,17 @@ export class ChessScene3D {
     el.removeEventListener('pointermove', this.onMoveEvt);
     el.removeEventListener('pointerup', this.onUp);
     this.controls.dispose();
+    if (this.customBoard) {
+      this.customBoard.dispose();
+      this.customBoard = null;
+    }
     this.clearGroup(this.boardGroup, true);
     this.clearGroup(this.overlayGroup, true);
     this.clearGroup(this.pieceGroup, false);
     for (const m of this.materials) disposeMaterial(m);
     for (const m of this.pieceMaterials) disposeMaterial(m);
-    this.provider.dispose();
+    for (const p of this.providerCache.values()) p.dispose();
+    this.providerCache.clear();
     this.reflectionTex?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

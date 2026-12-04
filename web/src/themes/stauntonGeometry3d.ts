@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import type { PieceType } from '@rcg/shared';
+import type { PieceColor, PieceType } from '@rcg/shared';
 import { knightHeadShape, profilePoints, radiusAt, type ProfileKey } from './pieceProfiles';
 
-/** Fournisseur de pièces 3D : extensible (ex. chargeur .glb) en implémentant la même interface. */
+/** Fournisseur de pièces 3D : extensible (ex. JSON, GLTF/GLB, shaders gemmes). */
 export interface PieceSetProvider {
   id: string;
   name: string;
+  /** true lorsque les pièces embarquent leurs propres matériaux/shaders (ex. Morph Chess). */
+  readonly usesOwnMaterials?: boolean;
+  /** Préchargement asynchrone optionnel (modèles externes ou compilation shaders). */
+  preload?(renderer: THREE.WebGLRenderer): Promise<void>;
   /** Origine au centre de la case, base à y=0, hauteur ~ unités de case. */
-  createPiece(type: PieceType, material: THREE.Material): THREE.Object3D;
+  createPiece(type: PieceType, material: THREE.Material, color?: PieceColor): THREE.Object3D;
   dispose(): void;
 }
 

@@ -17,6 +17,7 @@ import { PersonalityStudio } from './components/personality/PersonalityStudio';
 import { CompetitionPanel } from './components/competition/CompetitionPanel';
 import { Icon } from './components/ui/Icon';
 import { DEFAULT_PIECE_STYLE_ID } from './themes/pieceStyles';
+import { DEFAULT_PIECE_MODEL_ID } from './themes/pieceModelRegistry';
 
 type View = 'game' | 'competition' | 'studio';
 
@@ -46,8 +47,10 @@ export function App() {
   const [mode, setMode] = useState<ViewMode>('2d');
   const [themeId, setThemeId] = useState(() => readPref('mychess.boardTheme', 'walnut-maple'));
   const [pieceStyleId, setPieceStyleId] = useState(() => readPref('mychess.pieceStyle', DEFAULT_PIECE_STYLE_ID));
+  const [pieceModelId, setPieceModelId] = useState(() => readPref('mychess.pieceModel3d', DEFAULT_PIECE_MODEL_ID));
   const changeTheme = (id: string) => { setThemeId(id); writePref('mychess.boardTheme', id); };
   const changePieceStyle = (id: string) => { setPieceStyleId(id); writePref('mychess.pieceStyle', id); };
+  const changePieceModel = (id: string) => { setPieceModelId(id); writePref('mychess.pieceModel3d', id); };
   const [showEngines, setShowEngines] = useState(false);
   const [showPgn, setShowPgn] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
@@ -116,6 +119,7 @@ export function App() {
             <ChessBoardContainer
               mode={mode} onModeChange={setMode} themeId={themeId} onThemeChange={changeTheme}
               pieceStyleId={pieceStyleId} onPieceStyleChange={changePieceStyle}
+              pieceModelId={pieceModelId} onPieceModelChange={changePieceModel}
               onFlip={() => setOrientation(orientation === 'w' ? 'b' : 'w')}
               fen={fen} orientation={orientation} lastMove={lastMove} checkSquare={checkSquare} arrows={app.arrows}
               interactive={app.humanSide !== null} humanSide={app.humanSide}

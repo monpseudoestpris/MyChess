@@ -34,6 +34,8 @@ export interface BoardThemeDefinition {
     lightingPreset: 'studio-warm' | 'tournament-crisp' | 'slate-dramatic';
     environmentBg: string;
     boardBevelHeight: number;
+    /** Plateau 3D sculptural dédié (ex. Morph Chess) remplaçant la géométrie standard. */
+    customBoard3d?: 'dusk-mirror' | 'midnight-silver';
   };
 }
 

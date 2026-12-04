@@ -171,6 +171,46 @@ const cherrySand: BoardThemeDefinition = {
   },
 };
 
+const duskMirror: BoardThemeDefinition = {
+  id: 'dusk-mirror',
+  name: 'Dusk Mirror (Cristal)',
+  description: 'Cristal noir fumé, facettes biseautées et halo rubis (Morph Chess)',
+  palette2d: {
+    lightSquare: '#453e4c', darkSquare: '#1d1824', frameBg: '#0c0910',
+    coordLight: '#c8b8d6', coordDark: '#7e6a92',
+    lastMoveHighlight: 'rgba(239, 68, 68, 0.38)', legalMoveDot: 'rgba(244, 114, 182, 0.45)', checkHighlight: 'rgba(220, 38, 38, 0.72)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'slate', base: '#3e3645', accent: '#564b60', roughness: 0.14, metalness: 0.25 },
+    darkSquareMaterial: { kind: 'slate', base: '#18141f', accent: '#271e30', roughness: 0.12, metalness: 0.3 },
+    frameMaterial: { kind: 'slate', base: '#120e18', accent: '#2b1420', roughness: 0.18, metalness: 0.35 },
+    whitePieceMaterial: { kind: 'marble', base: '#f0e9df', accent: '#d9cfc0', roughness: 0.2, metalness: 0.05 },
+    blackPieceMaterial: { kind: 'slate', base: '#212536', accent: '#363c54', roughness: 0.22, metalness: 0.2 },
+    lightingPreset: 'slate-dramatic', environmentBg: '#0a0b12', boardBevelHeight: 0.3,
+    customBoard3d: 'dusk-mirror',
+  },
+};
+
+const midnightSilver: BoardThemeDefinition = {
+  id: 'midnight-silver',
+  name: 'Midnight Silver (Marbre)',
+  description: 'Pierre bleu nuit, incrustations d’argent et cabochons dorés (Morph Chess)',
+  palette2d: {
+    lightSquare: '#647694', darkSquare: '#232f48', frameBg: '#121928',
+    coordLight: '#cbd5e1', coordDark: '#7487a8',
+    lastMoveHighlight: 'rgba(212, 175, 55, 0.38)', legalMoveDot: 'rgba(226, 232, 240, 0.42)', checkHighlight: 'rgba(220, 38, 38, 0.72)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'marble', base: '#5f708d', accent: '#7c8fae', roughness: 0.2, metalness: 0.12 },
+    darkSquareMaterial: { kind: 'marble', base: '#222d44', accent: '#344464', roughness: 0.18, metalness: 0.15 },
+    frameMaterial: { kind: 'slate', base: '#182135', accent: '#8c9bb5', roughness: 0.25, metalness: 0.45 },
+    whitePieceMaterial: { kind: 'marble', base: '#eceef5', accent: '#cfd6e4', roughness: 0.22, metalness: 0.08 },
+    blackPieceMaterial: { kind: 'metal', base: '#1c2333', accent: '#3c4a6b', roughness: 0.26, metalness: 0.4 },
+    lightingPreset: 'slate-dramatic', environmentBg: '#0e1320', boardBevelHeight: 0.34,
+    customBoard3d: 'midnight-silver',
+  },
+};
+
 const registry = new Map<string, BoardThemeDefinition>();
 
 /** Point d'extension : enregistrer un nouveau plateau suffit à le rendre disponible en 2D et 3D. */
@@ -194,4 +234,6 @@ export function getBoardTheme(id: string): BoardThemeDefinition {
   emeraldOak,
   obsidianGold,
   cherrySand,
+  duskMirror,
+  midnightSilver,
 ].forEach(registerBoardTheme);
