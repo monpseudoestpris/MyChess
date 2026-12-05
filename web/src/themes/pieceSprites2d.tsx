@@ -1,14 +1,7 @@
 import { memo } from 'react';
 import type { PieceColor, PieceType } from '@rcg/shared';
-import { sprite2dParts, type Sprite2dParts } from './pieceProfiles';
+import { getPieceModel2d } from './pieceModels2d';
 import { getPieceStyle } from './pieceStyles';
-
-const cache = new Map<PieceType, Sprite2dParts>();
-const parts = (t: PieceType): Sprite2dParts => {
-  let p = cache.get(t);
-  if (!p) { p = sprite2dParts(t); cache.set(t, p); }
-  return p;
-};
 
 /** Dégradés partagés : à placer une fois dans chaque <svg> qui affiche des pièces. */
 export function PieceDefs({ styleId, idPrefix = '' }: { styleId?: string; idPrefix?: string }) {
@@ -41,32 +34,40 @@ interface Props {
   y: number;
   dragging?: boolean;
   styleId?: string;
+  modelId?: string;
   idPrefix?: string;
 }
 
-/** Pièce 2D vectorielle (Staunton). Coordonnées (x, y) en unités de case. */
-export const PieceSprite2D = memo(function PieceSprite2D({ type, color, x, y, dragging, styleId, idPrefix = '' }: Props) {
-  const p = parts(type);
+/** Pièce 2D vectorielle (selon le modèle 2D choisi). Coordonnées (x, y) en unités de case. */
+export const PieceSprite2D = memo(function PieceSprite2D({ type, color, x, y, dragging, styleId, modelId, idPrefix = '' }: Props) {
+  const geom = getPieceModel2d(modelId).getGeometry(type);
   const pal = getPieceStyle(styleId).palette2d;
   const white = color === 'w';
   const fill = white ? `url(#${idPrefix}pg-w)` : `url(#${idPrefix}pg-b)`;
   const stroke = white ? pal.whiteStroke : pal.blackStroke;
   const accent = white ? pal.whiteAccent : pal.blackAccent;
+  const strokeWidth = geom.crispEdges ? Math.min(pal.strokeWidth, 0.012) : pal.strokeWidth;
   return (
     <g
       transform={`translate(${x} ${y})`}
       filter={dragging || !pal.shadow ? undefined : `url(#${idPrefix}pg-shadow)`}
       style={{ pointerEvents: 'none' }}
-      strokeLinejoin="round"
+      strokeLinejoin={geom.crispEdges ? 'miter' : 'round'}
+      shapeRendering={geom.crispEdges ? 'crispEdges' : undefined}
     >
-      <g fill={fill} stroke={stroke} strokeWidth={pal.strokeWidth}>
-        {p.paths.map((d, i) => <path key={i} d={d} />)}
-        {p.circles.map((c, i) => <circle key={i} cx={c.cx} cy={c.cy} r={c.r} />)}
+      <g fill={fill} stroke={stroke} strokeWidth={strokeWidth}>
+        {geom.paths.map((d, i) => <path key={i} d={d} />)}
+        {geom.circles?.map((c, i) => <circle key={i} cx={c.cx} cy={c.cy} r={c.r} />)}
       </g>
-      {p.lines.map((l, i) => (
+      {geom.lines?.map((l, i) => (
         <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={accent} strokeWidth={l.w} strokeLinecap="round" opacity={0.85} />
       ))}
-      {type === 'n' && <circle cx={0.54 - 0.108} cy={0.95 - 0.7 * 0.68} r={0.018} fill={accent} stroke="none" />}
+      {geom.accentPaths?.map((d, i) => (
+        <path key={i} d={d} fill={accent} stroke="none" opacity={0.9} />
+      ))}
+      {geom.accentCircles?.map((c, i) => (
+        <circle key={i} cx={c.cx} cy={c.cy} r={c.r} fill={accent} stroke="none" />
+      ))}
     </g>
   );
 });

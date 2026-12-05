@@ -134,4 +134,40 @@ describe('randomPersonality', () => {
     expect(slugify('!!!')).toBe('perso');
     expect(makeRng(1)()).toBe(makeRng(1)());
   });
+  it('tire un opening book au hasard et écrit les options UCI adaptées au dialecte', () => {
+    const books = [
+      { fileName: 'sicilian.bin', path: '/books/sicilian.bin', label: 'sicilian' },
+      { fileName: 'french.bin', path: '/books/french.bin', label: 'french' },
+      { fileName: 'gambit.bin', path: '/books/gambit.bin', label: 'gambit' },
+    ];
+    // Déterministe pour une graine donnée
+    expect(generateOpponent(42, both, 'any', books)).toEqual(generateOpponent(42, both, 'any', books));
+
+    // Rodent IV : GuideBookFile + MainBookFile
+    const r4 = generateOpponent(7, only('rodent4'), 'any', books)!;
+    expect(r4.book).toBeDefined();
+    expect(books).toContainEqual(r4.book);
+    const m4 = personalityToMap(parsePersonality(r4.text));
+    expect(m4.get('GuideBookFile')).toBe(r4.book!.path);
+    expect(m4.get('MainBookFile')).toBe(r4.book!.path);
+    expect(m4.has('MainBook')).toBe(false);
+
+    // Rodent V : GuideBook + MainBook
+    const r5 = generateOpponent(7, only('rodent5'), 'any', books)!;
+    expect(r5.book).toBeDefined();
+    expect(books).toContainEqual(r5.book);
+    const m5 = personalityToMap(parsePersonality(r5.text));
+    expect(m5.get('GuideBook')).toBe(r5.book!.path);
+    expect(m5.get('MainBook')).toBe(r5.book!.path);
+    expect(m5.has('MainBookFile')).toBe(false);
+
+    // Couvre plusieurs livres sur plusieurs graines
+    const picked = new Set(Array.from({ length: 40 }, (_, i) => generateOpponent(i + 1, both, 'any', books)?.book?.fileName));
+    expect(picked.size).toBe(books.length);
+
+    // Sans livre, aucune option book n'est ajoutée
+    const none = generateOpponent(7, only('rodent4'), 'any', [])!;
+    expect(none.book).toBeUndefined();
+    expect(personalityToMap(parsePersonality(none.text)).has('MainBookFile')).toBe(false);
+  });
 });

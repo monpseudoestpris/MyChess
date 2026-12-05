@@ -7,7 +7,7 @@ import { ProceduralStauntonProvider, type PieceSetProvider } from '../../themes/
 import { createPieceSetProvider } from '../../themes/pieceModelFactory';
 import { DEFAULT_PIECE_MODEL_ID } from '../../themes/pieceModelRegistry';
 import { createMorphBoard3D, type CustomBoard3DInstance } from '../../themes/morphChessProvider';
-import { parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
+import { ARROW_PALETTE, arrowColor, parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
 
 const FILES = 'abcdefgh';
 export type CameraPreset = 'white' | 'black' | 'iso' | 'top';
@@ -23,7 +23,7 @@ export interface SceneCallbacks {
 
 interface Tween { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t0: number; dur: number }
 
-const ARROW_COLORS = [0x22c55e, 0x38bdf8, 0xf59e0b, 0xa78bfa];
+const ARROW_COLORS = ARROW_PALETTE.map((c) => Number.parseInt(c.slice(1), 16));
 
 const LIGHT_PRESETS = {
   'studio-warm': { amb: 0xffe9cc, ambI: 0.28, sun: 0xfff1d6, sunI: 2.7, fill: 0x8aa0c0, fillI: 0.32 },
@@ -396,9 +396,44 @@ export class ChessScene3D {
       const len = dir.length();
       if (len < 0.01) continue;
       dir.normalize();
-      const color = ARROW_COLORS[Math.min(a.rank, ARROW_COLORS.length - 1)] as number;
+      const color = ARROW_COLORS[Math.min(Math.max(0, a.rank), ARROW_COLORS.length - 1)] as number;
       this.overlayGroup.add(new THREE.ArrowHelper(dir, from, len - 0.1, color, 0.38, 0.3));
+      if (a.label) {
+        const sprite = this.createArrowLabelSprite(a.label, arrowColor(a.rank));
+        if (sprite) {
+          sprite.position.lerpVectors(from, to, 0.54);
+          sprite.position.y += 0.24;
+          this.overlayGroup.add(sprite);
+        }
+      }
     }
+  }
+
+  private createArrowLabelSprite(label: string, cssColor: string): THREE.Sprite | null {
+    const c = document.createElement('canvas');
+    c.width = 160;
+    c.height = 64;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.fillStyle = 'rgba(13, 16, 14, 0.9)';
+    g.strokeStyle = cssColor;
+    g.lineWidth = 6;
+    g.beginPath();
+    g.roundRect(8, 8, 144, 48, 16);
+    g.fill();
+    g.stroke();
+    g.fillStyle = cssColor;
+    g.font = 'bold 30px ui-monospace, Menlo, monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(label, 80, 34);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(0.75, 0.3, 1);
+    sprite.renderOrder = 20;
+    return sprite;
   }
 
   // ---------- caméra ----------
@@ -507,6 +542,11 @@ export class ChessScene3D {
       if (!disposeGeo) continue;
       child.traverse((o) => {
         if (o instanceof THREE.ArrowHelper) { o.dispose(); return; }
+        if (o instanceof THREE.Sprite) {
+          o.material.map?.dispose();
+          o.material.dispose();
+          return;
+        }
         const m = o as THREE.Mesh;
         if (m.geometry) m.geometry.dispose();
         const mat = m.material as THREE.Material | undefined;

@@ -1,0 +1,132 @@
+export type GameDbFormat = 'pgn' | 'si4' | 'si5';
+export type GameResultTag = '1-0' | '0-1' | '1/2-1/2' | '*';
+
+export interface GameDbInfo {
+  loaded: boolean;
+  format?: GameDbFormat;
+  filePath: string | null;
+  name?: string;
+  totalGames: number;
+  sizeBytes?: number;
+}
+
+export interface RecentDatabase {
+  filePath: string;
+  format: GameDbFormat;
+  name: string;
+  totalGames: number;
+  lastOpenedAt: string;
+}
+
+export interface GameDatabaseStatusResponse {
+  database: GameDbInfo;
+  recent: RecentDatabase[];
+  loadError?: string;
+}
+
+export interface GameSummary {
+  /** Index 0-based dans la base. */
+  index: number;
+  white: string;
+  black: string;
+  whiteElo?: number;
+  blackElo?: number;
+  event: string;
+  site: string;
+  date: string;
+  year?: number;
+  round: string;
+  result: GameResultTag;
+  eco?: string;
+  plyCount?: number;
+  hasComments?: boolean;
+  hasVariations?: boolean;
+}
+
+export interface GameFilter {
+  player?: string;
+  white?: string;
+  black?: string;
+  event?: string;
+  eco?: string;
+  result?: GameResultTag;
+  minYear?: number;
+  maxYear?: number;
+  minElo?: number;
+  minPlies?: number;
+  /** Page 1-based. */
+  page?: number;
+  pageSize?: number;
+}
+
+export interface GamePage {
+  items: GameSummary[];
+  page: number;
+  pageSize: number;
+  /** Nombre exact de parties correspondantes si connu, sinon null (scan arrêté tôt). */
+  totalMatches: number | null;
+  hasMore: boolean;
+  scannedCount?: number;
+  truncated?: boolean;
+}
+
+/**
+ * Nœud brut d'une partie retourné par le serveur.
+ * Les lecteurs SCID renseignent `uci`, le lecteur PGN renseigne `san`.
+ * Le client enrichit chaque nœud en SAN + UCI + FEN via chess.js.
+ */
+export interface RawMoveNode {
+  uci?: string;
+  san?: string;
+  /** Coup nul (-- / Z0) utilisé dans certaines analyses. */
+  isNull?: boolean;
+  nags?: number[];
+  comment?: string;
+  variations?: RawMoveNode[][];
+}
+
+export interface LoadedGame {
+  index: number;
+  summary: GameSummary;
+  headers: Record<string, string>;
+  startFen?: string;
+  rootComment?: string;
+  moves: RawMoveNode[];
+  result: GameResultTag;
+}
+
+/** Symboles standards pour les Numeric Annotation Glyphs (NAG). */
+export const NAG_GLYPHS: Readonly<Record<number, string>> = {
+  1: '!',
+  2: '?',
+  3: '!!',
+  4: '??',
+  5: '!?',
+  6: '?!',
+  7: '□',
+  10: '=',
+  11: '=',
+  13: '∞',
+  14: '⩲',
+  15: '⩱',
+  16: '±',
+  17: '∓',
+  18: '+-',
+  19: '-+',
+  22: '⨀',
+  23: '⨀',
+  32: '⟳',
+  33: '⟳',
+  36: '→',
+  37: '→',
+  40: '↑',
+  41: '↑',
+  132: '⇆',
+  133: '⇆',
+  140: '∆',
+  146: 'N',
+};
+
+export function formatNag(nag: number): string {
+  return NAG_GLYPHS[nag] ?? `$${nag}`;
+}

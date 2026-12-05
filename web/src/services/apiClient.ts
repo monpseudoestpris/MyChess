@@ -1,6 +1,8 @@
 import type {
   ClientMessage, CompetitionMatchRecord, CompetitionOpponent, EloUpdateResult,
-  EngineConfig, PersonalityCatalogItem, PersonalityFileInfo, PlayerProfile, ServerMessage, UciIdentity, UciOption,
+  EngineConfig, LichessPuzzle, OpeningBooksConfig, PersonalityCatalogItem, PersonalityFileInfo, PlayerProfile,
+  PuzzleFilter, PuzzleProgress, PuzzleResultInput, PuzzleResultResponse, PuzzleStatusResponse,
+  ServerMessage, UciIdentity, UciOption,
 } from '@rcg/shared';
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -55,6 +57,14 @@ export const api = {
     result: '1-0' | '0-1' | '1/2-1/2';
     outcome: 'win' | 'draw' | 'loss';
   }) => req<{ profile: PlayerProfile; update: EloUpdateResult; record: CompetitionMatchRecord }>('POST', '/competition/result', body),
+  getPuzzleStatus: () => req<PuzzleStatusResponse>('GET', '/puzzles/status'),
+  loadPuzzleFile: (filePath: string) => req<PuzzleStatusResponse>('POST', '/puzzles/load', { filePath }),
+  nextPuzzle: (filter: PuzzleFilter) => req<{ puzzle: LichessPuzzle }>('POST', '/puzzles/next', filter),
+  recordPuzzleResult: (body: PuzzleResultInput) => req<PuzzleResultResponse>('POST', '/puzzles/result', body),
+  updatePuzzleProgress: (patch: { rating?: number; resetStats?: boolean }) =>
+    req<PuzzleProgress>('PUT', '/puzzles/progress', patch),
+  getOpeningBooks: () => req<OpeningBooksConfig>('GET', '/books'),
+  setOpeningBooksDir: (dir: string | null) => req<OpeningBooksConfig>('PUT', '/books', { dir }),
 };
 
 type Listener = (m: ServerMessage) => void;

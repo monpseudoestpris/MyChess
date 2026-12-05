@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { PieceType } from '@rcg/shared';
 import { getBoardTheme, listBoardThemes } from '../src/themes/boardThemes';
 import { DEFAULT_PIECE_STYLE_ID, getPieceStyle, listPieceStyles } from '../src/themes/pieceStyles';
 import { DEFAULT_PIECE_MODEL_ID, getPieceModel, listPieceModels } from '../src/themes/pieceModelRegistry';
+import { DEFAULT_PIECE_MODEL_2D_ID, getPieceModel2d, listPieceModels2d } from '../src/themes/pieceModels2d';
 
 describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
   it('expose 11 thèmes d’échiquiers distincts (dont Dusk Mirror & Midnight Silver) avec fallback sûr', () => {
@@ -51,5 +53,34 @@ describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
     expect(getPieceModel('morph-night-oath').usesOwnMaterials).toBe(true);
     expect(getPieceModel('inconnu').id).toBe(DEFAULT_PIECE_MODEL_ID);
     expect(getPieceModel(undefined).id).toBe(DEFAULT_PIECE_MODEL_ID);
+  });
+
+  it('expose 7 modèles 2D de pièces distincts couvrant les 6 types de pièces avec fallback sûr', () => {
+    const models = listPieceModels2d();
+    expect(models.length).toBe(7);
+    const ids = new Set(models.map((m) => m.id));
+    expect(ids.size).toBe(models.length);
+
+    const pieceTypes: PieceType[] = ['p', 'r', 'n', 'b', 'q', 'k'];
+    const kingSignatures = new Set<string>();
+
+    for (const m of models) {
+      expect(m.name.length).toBeGreaterThan(0);
+      expect(m.description.length).toBeGreaterThan(0);
+      for (const t of pieceTypes) {
+        const geom = m.getGeometry(t);
+        expect(geom.paths.length).toBeGreaterThan(0);
+        for (const d of geom.paths) {
+          expect(d.trim().startsWith('M')).toBe(true);
+          expect(d).not.toContain('NaN');
+        }
+      }
+      kingSignatures.add(m.getGeometry('k').paths.join('|'));
+    }
+
+    expect(kingSignatures.size).toBe(models.length);
+    expect(getPieceModel2d('pixel-retro').getGeometry('k').crispEdges).toBe(true);
+    expect(getPieceModel2d('inconnu').id).toBe(DEFAULT_PIECE_MODEL_2D_ID);
+    expect(getPieceModel2d(undefined).id).toBe(DEFAULT_PIECE_MODEL_2D_ID);
   });
 });

@@ -1,10 +1,18 @@
 import type { PieceColor, PieceType } from '@rcg/shared';
 
+export const ARROW_PALETTE = ['#22c55e', '#38bdf8', '#f59e0b', '#a78bfa'] as const;
+
+export function arrowColor(rank: number): string {
+  return ARROW_PALETTE[Math.min(Math.max(0, rank), ARROW_PALETTE.length - 1)] as string;
+}
+
 export interface ArrowSpec {
   from: string;
   to: string;
   /** 0 = meilleure ligne, plus grand = moins prioritaire */
   rank: number;
+  /** Étiquette courte affichée sur la flèche (ex. coup SAN `Nc3`, `f3`) */
+  label?: string;
 }
 
 export interface BoardMove { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }
@@ -15,6 +23,7 @@ export interface BoardViewProps {
   orientation: PieceColor;
   themeId: string;
   pieceStyleId?: string;
+  pieceModel2dId?: string;
   pieceModelId?: string;
   lastMove: { from: string; to: string } | null;
   checkSquare: string | null;

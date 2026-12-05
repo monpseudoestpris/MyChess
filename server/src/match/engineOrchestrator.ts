@@ -27,7 +27,7 @@ export class EngineOrchestrator {
 
   async handle(msg: ClientMessage): Promise<void> {
     switch (msg.type) {
-      case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality, msg.personalityText, msg.targetElo);
+      case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality, msg.personalityText, msg.targetElo, msg.bookPath);
       case 'engine.stop': return this.stop(msg.role);
       case 'engine.go': {
         this.require(msg.role).go(msg.fen, msg.moves, msg.go);
@@ -59,6 +59,7 @@ export class EngineOrchestrator {
     personality?: string,
     personalityText?: string,
     targetElo?: number,
+    bookPath?: string,
   ): Promise<void> {
     if (personalityText !== undefined && personalityText.length > MAX_INLINE_PERSONALITY) throw new Error('Personnalité trop volumineuse');
     await this.stop(role);
@@ -101,6 +102,18 @@ export class EngineOrchestrator {
         if (real && real.toLowerCase() !== 'personalityfile') proc.setOption(real, value);
         else if (trustFile && name.toLowerCase() !== 'personalityfile') proc.setOption(name, value);
         else this.send({ type: 'engine.log', role, direction: 'out', line: `# option ignorée : ${name}` });
+      }
+    }
+    if (bookPath && !/[\r\n\0]/.test(bookPath)) {
+      if (cfg.dialect === 'rodent5') {
+        proc.setOption('GuideBook', bookPath);
+        proc.setOption('MainBook', bookPath);
+      } else if (cfg.dialect === 'rodent4') {
+        proc.setOption('GuideBookFile', bookPath);
+        proc.setOption('MainBookFile', bookPath);
+      } else {
+        const bookOpt = known.get('bookfile') ?? known.get('mainbookfile') ?? known.get('mainbook');
+        if (bookOpt) proc.setOption(bookOpt, bookPath);
       }
     }
     try { applyKnownOptions(options, true); } catch (e) { await proc.quit(); throw e; }

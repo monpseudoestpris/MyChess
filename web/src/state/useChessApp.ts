@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { EngineConfig, EngineRole, ServerMessage, UciInfoLine, UciScore } from '@rcg/shared';
+import type { EngineConfig, EngineRole, OpeningBooksConfig, ServerMessage, UciInfoLine, UciScore } from '@rcg/shared';
 import { WsClient, api } from '../services/apiClient';
 import {
   fenAt, isAtLive, newGame, playUci, statusAt, turnAt, uciMoves, undo, gotoPly, legalTargets, needsPromotion,
@@ -16,6 +16,8 @@ export interface SideConfig {
   personality?: string;
   /** Personnalité éphémère (mode aléatoire), envoyée en ligne au moteur */
   personalityText?: string;
+  /** Chemin d'opening book (.bin) ou '__random__' pour tirer dans le dossier global */
+  bookPath?: string;
   displayName?: string;
   /** Force imposée (UCI_LimitStrength + UCI_Elo) */
   elo?: number;
@@ -56,6 +58,7 @@ const MAX_LOG = 400;
 
 export function useChessApp() {
   const [engines, setEngines] = useState<EngineConfig[]>([]);
+  const [booksConfig, setBooksConfig] = useState<OpeningBooksConfig>({ dir: null, books: [] });
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
   const [game, setGameState] = useState<GameState>(newGame());
   const [phase, setPhase] = useState<Phase>('idle');
@@ -86,8 +89,9 @@ export function useChessApp() {
   const thinkingRef = useRef<EngineRole | null>(null);
   const analyzerReady = useRef(false);
   const advisorStartedIdRef = useRef<string | null>(null);
-  const advisorPendingGoRef = useRef(false);
+  const advisorPendingGoRef = useRef<{ fen: string; moves: string[] } | null>(null);
   const advisorReqRef = useRef<{ fen: string; turn: 'w' | 'b'; score?: UciScore; pv?: string[] } | null>(null);
+  const booksConfigRef = useRef(booksConfig); booksConfigRef.current = booksConfig;
   const ws = useMemo(() => new WsClient(), []);
 
   const setGame = useCallback((g: GameState) => { gameRef.current = g; setGameState(g); }, []);
@@ -106,7 +110,18 @@ export function useChessApp() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); }
   }, []);
 
-  // ---- application d'un coup (humain ou moteur) ----
+  const refreshBooks = useCallback(async () => {
+    try {
+      const cfg = await api.getOpeningBooks();
+      setBooksConfig(cfg);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); }
+  }, []);
+
+  const updateBooksDir = useCallback(async (dir: string | null): Promise<OpeningBooksConfig> => {
+    const cfg = await api.setOpeningBooksDir(dir);
+    setBooksConfig(cfg);
+    return cfg;
+  }, []);
   const commitMove = useCallback((uci: string): boolean => {
     const g = gameRef.current;
     const next = playUci(g, uci);
@@ -131,24 +146,25 @@ export function useChessApp() {
   useEffect(() => {
     ws.connect();
     void api.detectStockfish().catch(() => ({ found: false })).finally(() => { void refreshEngines(); });
+    void refreshBooks();
     const off = ws.subscribe((m: ServerMessage) => {
       switch (m.type) {
         case 'engine.ready':
           if (m.role === 'analyzer') analyzerReady.current = true;
           if (m.role === 'advisor' && advisorPendingGoRef.current) {
-            advisorPendingGoRef.current = false;
-            const g = gameRef.current;
-            ws.send({ type: 'engine.go', role: 'advisor', fen: g.startFen, moves: uciMoves(g), go: { movetime: 1000 } });
+            const pending = advisorPendingGoRef.current;
+            advisorPendingGoRef.current = null;
+            ws.send({ type: 'engine.go', role: 'advisor', fen: pending.fen, moves: pending.moves, go: { movetime: 1000 } });
           }
           setReady((r) => new Set(r).add(m.role));
           break;
         case 'engine.exit':
           if (m.role === 'analyzer') analyzerReady.current = false;
-          if (m.role === 'advisor') { advisorStartedIdRef.current = null; advisorPendingGoRef.current = false; setAdvisorLoading(false); }
+          if (m.role === 'advisor') { advisorStartedIdRef.current = null; advisorPendingGoRef.current = null; setAdvisorLoading(false); }
           setReady((r) => { const n = new Set(r); n.delete(m.role); return n; });
           break;
         case 'engine.error':
-          if (m.role === 'advisor') { advisorPendingGoRef.current = false; setAdvisorLoading(false); }
+          if (m.role === 'advisor') { advisorPendingGoRef.current = null; setAdvisorLoading(false); }
           setError(`${m.role}: ${m.message}`);
           break;
         case 'engine.log':
@@ -160,7 +176,7 @@ export function useChessApp() {
             const mpv = m.info.multipv ?? 1;
             setLines((prev) => ({ ...prev, [mpv]: { ...m.info, fen: fenAt(g), turn: turnAt(g) } }));
           } else if (m.role === 'advisor') {
-            if ((m.info.multipv ?? 1) === 1 && advisorReqRef.current && advisorReqRef.current.fen === fenAt(g)) {
+            if ((m.info.multipv ?? 1) === 1 && advisorReqRef.current) {
               if (m.info.score) advisorReqRef.current.score = m.info.score;
               if (m.info.pv) advisorReqRef.current.pv = m.info.pv;
             }
@@ -173,7 +189,7 @@ export function useChessApp() {
           if (m.role === 'advisor') {
             setAdvisorLoading(false);
             const req = advisorReqRef.current;
-            if (req && req.fen === fenAt(gameRef.current) && m.move && m.move !== '0000') {
+            if (req && m.move && m.move !== '0000') {
               setAdvisorHint({
                 fen: req.fen,
                 turn: req.turn,
@@ -193,7 +209,7 @@ export function useChessApp() {
       }
     });
     return () => { off(); ws.close(); };
-  }, [ws, refreshEngines, commitMove]);
+  }, [ws, refreshEngines, refreshBooks, commitMove]);
 
   // ---- tick horloge ----
   useEffect(() => {
@@ -285,27 +301,32 @@ export function useChessApp() {
           options.UCI_Elo = String(side.elo);
         }
         if (side.skillLevel !== undefined) options['Skill Level'] = String(side.skillLevel);
+        const availableBooks = booksConfigRef.current.books;
+        const resolvedBook = side.bookPath === '__random__'
+          ? availableBooks[Math.floor(Math.random() * availableBooks.length)]?.path
+          : side.bookPath;
         ws.send({
           type: 'engine.start', role, engineId: side.engineId,
           options,
           ...(side.personality ? { personality: side.personality } : {}),
           ...(side.personalityText ? { personalityText: side.personalityText } : {}),
           ...(side.targetElo !== undefined ? { targetElo: side.targetElo } : {}),
+          ...(resolvedBook ? { bookPath: resolvedBook } : {}),
         });
       }
     }
     setPhase('starting');
   }, [ws, setGame]);
 
-  /** Mode aléatoire : tire un adversaire (nom, moteur Rodent, personnalité) sans le lancer. */
+  /** Mode aléatoire : tire un adversaire (nom, moteur Rodent, personnalité, livre d'ouvertures) sans le lancer. */
   const drawRandom = useCallback(() => {
     const seed = Math.floor(Math.random() * 2 ** 32);
-    const opp = generateOpponent(seed, engines, random.archetype);
+    const opp = generateOpponent(seed, engines, random.archetype, booksConfig.books);
     if (!opp) { setError(random.archetype === 'any'
       ? 'Aucun moteur Rodent IV/V configuré : ajoutez-en un (⚙ Moteurs) et cliquez « Tester ».'
       : "Ce style n'est pas disponible pour vos moteurs (le style Simplificateur n'existe que pour Rodent IV)."); return; }
     setRandom((r) => ({ ...r, opp, played: false }));
-  }, [engines, random.archetype]);
+  }, [engines, random.archetype, booksConfig.books]);
 
   /** Lance une partie Humain contre l'adversaire tiré (force réglée, personnalité envoyée en ligne). */
   const startRandomGame = useCallback(() => {
@@ -364,29 +385,30 @@ export function useChessApp() {
   const loadGame = useCallback((g: GameState) => { stopGame(); setGame(g); setForcedResult(null); setEngineScore(null); setAdvisorHint(null); }, [stopGame, setGame]);
 
   const clearHint = useCallback(() => {
-    advisorPendingGoRef.current = false;
+    advisorPendingGoRef.current = null;
     advisorReqRef.current = null;
     setAdvisorLoading(false);
     setAdvisorHint(null);
   }, []);
 
-  const requestHint = useCallback((engineIdOverride?: string) => {
+  const requestHint = useCallback((engineIdOverride?: string, customGame?: GameState) => {
     const eid = engineIdOverride ?? advisorEngineId;
     if (!eid) return;
-    const g = gameRef.current;
+    const g = customGame ?? gameRef.current;
     if (statusAt(g).result !== '*') return;
     const fen = fenAt(g);
     const turn = turnAt(g);
+    const moves = uciMoves(g);
     advisorReqRef.current = { fen, turn };
     setAdvisorHint(null);
     setAdvisorLoading(true);
     if (advisorStartedIdRef.current !== eid || !ready.has('advisor')) {
       advisorStartedIdRef.current = eid;
-      advisorPendingGoRef.current = true;
+      advisorPendingGoRef.current = { fen: g.startFen, moves };
       ws.send({ type: 'engine.start', role: 'advisor', engineId: eid, options: {} });
     } else {
       ws.send({ type: 'engine.halt', role: 'advisor' });
-      ws.send({ type: 'engine.go', role: 'advisor', fen: g.startFen, moves: uciMoves(g), go: { movetime: 1000 } });
+      ws.send({ type: 'engine.go', role: 'advisor', fen: g.startFen, moves, go: { movetime: 1000 } });
     }
   }, [advisorEngineId, ready, ws]);
 
@@ -436,7 +458,7 @@ export function useChessApp() {
   }, [analysisOn, lines, game, engineScore]);
 
   return {
-    engines, refreshEngines, settings, setSettings, game, setGame, phase, forcedResult, clock, now, thinking,
+    engines, refreshEngines, booksConfig, refreshBooks, updateBooksDir, settings, setSettings, game, setGame, phase, forcedResult, clock, now, thinking,
     random, setRandom,
     error, setError, log, lines, analysisOn, setAnalysisOn, analyzerEngineId, setAnalyzerEngineId, multipv, setMultipv,
     showArrows, setShowArrows, orientation, setOrientation, humanSide, arrows, evalView, liveStatus,

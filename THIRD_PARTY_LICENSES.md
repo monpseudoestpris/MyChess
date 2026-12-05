@@ -1,6 +1,6 @@
-# Licences tierces (Modèles et plateaux 3D)
+# Licences tierces (Modèles 3D et données d'échecs)
 
-Ce projet intègre des modèles 3D, géométries et shaders issus des dépôts open-source suivants :
+Ce projet intègre des modèles 3D, géométries, shaders et jeux de données issus des dépôts open-source suivants :
 
 ## 1. `ibra-kdbra/Chessboard-three.js` (Licence MIT)
 - **Source** : https://github.com/ibra-kdbra/Chessboard-three.js
@@ -22,3 +22,8 @@ Ce projet intègre des modèles 3D, géométries et shaders issus des dépôts o
   - Jeux de pièces procédurales gemmes `Ruby` et `Night Oath` (`web/src/vendor/morph-chess/pieces/`).
   - Plateaux 3D sculpturaux `Dusk Mirror` et `Midnight Silver` (`web/src/vendor/morph-chess/boards/`).
 - **Licence** : MIT © 2026 AmethystineAlpaca.
+
+## 4. `lichess-org/chess-openings` (Licence CC0 1.0 Universal — Domaine public)
+- **Source** : https://github.com/lichess-org/chess-openings
+- **Contenu intégré** : Base d'ouvertures ECO (`vendor/chess-openings/{a,b,c,d,e}.tsv`), compilée en index statique `web/public/openings/eco.json` via `npm run openings:build`.
+- **Licence** : CC0 1.0 Universal (Public Domain Dedication).

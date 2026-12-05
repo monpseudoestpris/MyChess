@@ -36,7 +36,10 @@ export function FilePickerModal({ mode, initialPath, title, onSelect, onClose }:
     }
   };
 
-  useEffect(() => { void load(parentOrSelf(initialPath)); }, [initialPath, mode]);
+  useEffect(() => {
+    const start = mode === 'dir' ? (initialPath?.trim().startsWith('/') ? initialPath.trim() : undefined) : parentOrSelf(initialPath);
+    void load(start);
+  }, [initialPath, mode]);
 
   const onEntryClick = (entry: FsEntry) => {
     if (entry.isDir) {
@@ -74,23 +77,25 @@ export function FilePickerModal({ mode, initialPath, title, onSelect, onClose }:
 
         <ul className="fs-list" role="listbox" aria-label="Contenu du dossier">
           {data?.entries.map((entry) => {
-            if (mode === 'dir' && !entry.isDir) return null;
             const isSel = selected === entry.path;
+            const fileInDirMode = mode === 'dir' && !entry.isDir;
             return (
               <li key={entry.path}>
                 <button
                   type="button"
                   className={`fs-item ${isSel ? 'on' : ''}`}
+                  disabled={fileInDirMode}
+                  style={fileInDirMode ? { opacity: 0.65, cursor: 'default' } : undefined}
                   onClick={() => onEntryClick(entry)}
                   onDoubleClick={() => { if (!entry.isDir && mode === 'file') { onSelect(entry.path); onClose(); } }}
                 >
                   <span className="mono small">{entry.isDir ? `📁 ${entry.name}/` : entry.name}</span>
-                  {entry.isExec && <span className="chip">exec</span>}
+                  {entry.isExec && !fileInDirMode && <span className="chip">exec</span>}
                 </button>
               </li>
             );
           })}
-          {data && data.entries.filter((e) => mode === 'file' || e.isDir).length === 0 && (
+          {data && data.entries.length === 0 && (
             <li className="muted small" style={{ padding: '8px 10px' }}>Dossier vide.</li>
           )}
         </ul>
@@ -124,9 +129,11 @@ interface PathInputProps {
   placeholder?: string;
   title?: string;
   onChange: (value: string) => void;
+  /** Appelé uniquement lors d'une sélection confirmée dans la modale explorateur. */
+  onPick?: (value: string) => void;
 }
 
-export function PathPickerInput({ id, mode, value, placeholder, title, onChange }: PathInputProps) {
+export function PathPickerInput({ id, mode, value, placeholder, title, onChange, onPick }: PathInputProps) {
   const [open, setOpen] = useState(false);
   return (
     <div className="row path-input">
@@ -146,7 +153,7 @@ export function PathPickerInput({ id, mode, value, placeholder, title, onChange 
           mode={mode}
           initialPath={value}
           title={title}
-          onSelect={onChange}
+          onSelect={(picked) => { onChange(picked); onPick?.(picked); }}
           onClose={() => setOpen(false)}
         />
       )}

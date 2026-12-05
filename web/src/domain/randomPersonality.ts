@@ -1,4 +1,4 @@
-import type { EngineDialect } from '@rcg/shared';
+import type { EngineDialect, OpeningBookInfo } from '@rcg/shared';
 import { ARCHETYPES, archetypeById, supports, type ArchetypeId } from './randomArchetypes';
 
 export interface RandomStyle { aggressivity: number; solidity: number; activity: number }
@@ -14,6 +14,8 @@ export interface RandomOpponent {
   text: string;
   style: RandomStyle;
   archetype: { id: ArchetypeId; label: string; blurb: string };
+  /** Livre d'ouvertures Polyglot tiré au hasard dans le dossier configuré */
+  book?: OpeningBookInfo;
 }
 
 export interface EngineRef { id: string; dialect: EngineDialect }
@@ -152,11 +154,17 @@ function applyArchetype(rng: () => number, lines: Line[], ranges: Readonly<Recor
 }
 
 /**
- * Génère un adversaire aléatoire (nom, moteur Rodent, personnalité). Déterministe pour une graine donnée.
+ * Génère un adversaire aléatoire (nom, moteur Rodent, personnalité, livre d'ouvertures). Déterministe pour une graine donnée.
  * `archetype` : 'any' = tirage libre (environ 1 chance sur 5 d'un style équilibré), sinon un style imposé.
+ * `books` : liste d'opening books (.bin) parmi lesquels en tirer un au hasard si non vide.
  * Retourne null s'il n'y a aucun moteur Rodent (compatible avec l'archétype) configuré.
  */
-export function generateOpponent(seed: number, engines: readonly EngineRef[], archetypeChoice: ArchetypeId | 'any' = 'any'): RandomOpponent | null {
+export function generateOpponent(
+  seed: number,
+  engines: readonly EngineRef[],
+  archetypeChoice: ArchetypeId | 'any' = 'any',
+  books: readonly OpeningBookInfo[] = [],
+): RandomOpponent | null {
   const wanted = archetypeChoice === 'any' ? null : archetypeById(archetypeChoice);
   const eligible = engines.filter((e): e is EngineRef & { dialect: 'rodent4' | 'rodent5' } =>
     (e.dialect === 'rodent4' || e.dialect === 'rodent5') && (!wanted || supports(wanted, e.dialect)));
@@ -180,13 +188,22 @@ export function generateOpponent(seed: number, engines: readonly EngineRef[], ar
   const style: RandomStyle = dialect === 'rodent5'
     ? { aggressivity: value.get('OppSafety') ?? 100, solidity: value.get('OwnSafety') ?? 100, activity: value.get('OwnMobility') ?? 100 }
     : { aggressivity: value.get('OwnAttack') ?? 100, solidity: value.get('OppAttack') ?? 100, activity: value.get('OwnMobility') ?? 100 };
+  const book = books.length > 0 ? pick(rng, books) : undefined;
+  const bookOptions: Array<[string, string]> = book
+    ? (dialect === 'rodent5'
+        ? [['GuideBook', book.path], ['MainBook', book.path]]
+        : [['GuideBookFile', book.path], ['MainBookFile', book.path]])
+    : [];
   const text = [
     `; Personnalité aléatoire « ${name} » (graine ${seed >>> 0}) — style : ${arch.label}`,
     `; Moteur : ${dialect === 'rodent5' ? 'Rodent V' : 'Rodent IV'} — générée par MyChess`,
+    ...(book ? [`; Livre d'ouvertures : ${book.fileName}`] : []),
     ...lines.map(([n, v]) => `setoption name ${n} value ${v}`),
+    ...bookOptions.map(([n, v]) => `setoption name ${n} value ${v}`),
   ].join('\n') + '\n';
   return {
     seed: seed >>> 0, name, slug: slugify(name), dialect, engineId: engine.id, text, style,
     archetype: { id: arch.id, label: arch.label, blurb: arch.blurb },
+    ...(book ? { book } : {}),
   };
 }

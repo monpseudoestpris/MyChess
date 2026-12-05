@@ -111,7 +111,7 @@ export function ChessBoard2D(p: BoardViewProps) {
         {pieces.map((pc) => {
           if (drag?.moved && drag.from === pc.square) return null;
           const { x, y } = squareToXY(pc.square, p.orientation);
-          return <PieceSprite2D key={`${pc.square}${pc.type}${pc.color}`} type={pc.type} color={pc.color} x={x} y={y} styleId={p.pieceStyleId} />;
+          return <PieceSprite2D key={`${pc.square}${pc.type}${pc.color}`} type={pc.type} color={pc.color} x={x} y={y} styleId={p.pieceStyleId} modelId={p.pieceModel2dId} />;
         })}
         {[...targets].map((sq) => {
           const { x, y } = squareToXY(sq, p.orientation);
@@ -122,10 +122,10 @@ export function ChessBoard2D(p: BoardViewProps) {
         })}
         <BoardArrowsOverlay arrows={p.arrows} orientation={p.orientation} />
         {drag?.moved && byPiece.get(drag.from) && (
-          <PieceSprite2D type={(byPiece.get(drag.from) as { type: 'p' }).type} color={(byPiece.get(drag.from) as { color: 'w' }).color} x={drag.x - 0.5} y={drag.y - 0.5} dragging styleId={p.pieceStyleId} />
+          <PieceSprite2D type={(byPiece.get(drag.from) as { type: 'p' }).type} color={(byPiece.get(drag.from) as { color: 'w' }).color} x={drag.x - 0.5} y={drag.y - 0.5} dragging styleId={p.pieceStyleId} modelId={p.pieceModel2dId} />
         )}
       </svg>
-      {promo && <PromotionModal color={p.humanSide ?? 'w'} pieceStyleId={p.pieceStyleId} onPick={finishPromotion} onCancel={() => setPromo(null)} />}
+      {promo && <PromotionModal color={p.humanSide ?? 'w'} pieceStyleId={p.pieceStyleId} pieceModel2dId={p.pieceModel2dId} onPick={finishPromotion} onCancel={() => setPromo(null)} />}
     </div>
   );
 }

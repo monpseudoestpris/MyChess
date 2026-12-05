@@ -1,3 +1,5 @@
+import type { OpeningBookInfo } from './books';
+
 export type CompetitionOutcome = 'win' | 'draw' | 'loss';
 
 export interface CompetitionMatchRecord {
@@ -30,6 +32,7 @@ export interface CompetitionOpponent {
   engineId: string;
   engineName: string;
   personality?: string;
+  book?: OpeningBookInfo;
   displayName: string;
   elo: number;
   playerColor: 'w' | 'b';

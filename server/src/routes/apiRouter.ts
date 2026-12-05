@@ -5,6 +5,9 @@ import express, { type NextFunction, type Request, type Response, type Router } 
 import type { EngineConfig } from '@rcg/shared';
 import { EngineStore, detectDialect } from '../storage/engineStore';
 import { ProfileStore } from '../storage/profileStore';
+import { PuzzleStore } from '../storage/puzzleStore';
+import { BookStore } from '../storage/bookStore';
+import { PuzzleDatabase } from '../puzzles/puzzleDatabase';
 import { proposeOpponent } from '../competition/matchmaker';
 import { createEnginePersonalityRepo, type PersonalityRepository } from '../personalities/personalityRepository';
 import { PathGuardError } from '../security/pathGuard';
@@ -64,6 +67,9 @@ export function createApiRouter(
   store: EngineStore,
   appPersonalitiesDir: string,
   profileStore: ProfileStore = new ProfileStore(path.join(path.dirname(appPersonalitiesDir), 'profile.json')),
+  puzzleStore: PuzzleStore = new PuzzleStore(path.join(path.dirname(appPersonalitiesDir), 'puzzles.json')),
+  puzzleDb: PuzzleDatabase = new PuzzleDatabase(),
+  bookStore: BookStore = new BookStore(path.join(path.dirname(appPersonalitiesDir), 'books.json')),
 ): Router {
   const r = express.Router();
   r.use(express.json({ limit: '300kb' }));
@@ -205,6 +211,8 @@ export function createApiRouter(
       store.list(),
       (id) => repoFor(id).repo.list(),
       playerElo,
+      Math.random,
+      bookStore.getConfig().books,
     );
     res.json(opponent);
   });
@@ -234,6 +242,111 @@ export function createApiRouter(
       outcome,
     });
     res.json(payload);
+  });
+
+  /** Charge paresseusement la base persistée si elle existe encore sur disque. */
+  const ensurePuzzleDbLoaded = async (): Promise<string | undefined> => {
+    if (puzzleDb.getStatus().loaded) return undefined;
+    const savedPath = puzzleStore.get().filePath;
+    if (!savedPath) return undefined;
+    try {
+      await puzzleDb.load(savedPath);
+      return undefined;
+    } catch (err) {
+      return err instanceof Error ? err.message : 'Impossible de recharger le fichier de puzzles';
+    }
+  };
+
+  r.get('/puzzles/status', async (_req, res, next) => {
+    try {
+      const loadError = await ensurePuzzleDbLoaded();
+      res.json({
+        dataset: puzzleDb.getStatus(),
+        progress: puzzleStore.get(),
+        ...(loadError ? { loadError } : {}),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  r.post('/puzzles/load', async (req, res, next) => {
+    try {
+      const b = req.body as { filePath?: unknown };
+      const filePath = str(b.filePath, 'filePath');
+      const dataset = await puzzleDb.load(filePath);
+      const progress = puzzleStore.setFilePath(dataset.filePath);
+      res.json({ dataset, progress });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  r.post('/puzzles/next', async (req, res, next) => {
+    try {
+      await ensurePuzzleDbLoaded();
+      if (!puzzleDb.getStatus().loaded) {
+        res.status(400).json({ error: 'Aucun fichier de puzzles chargé' });
+        return;
+      }
+      const b = (req.body ?? {}) as { minRating?: unknown; maxRating?: unknown; theme?: unknown; adaptive?: unknown };
+      const progress = puzzleStore.get();
+      let minRating = typeof b.minRating === 'number' && Number.isFinite(b.minRating) ? Math.round(b.minRating) : undefined;
+      let maxRating = typeof b.maxRating === 'number' && Number.isFinite(b.maxRating) ? Math.round(b.maxRating) : undefined;
+      if (b.adaptive === true) {
+        minRating = Math.max(400, progress.rating - 150);
+        maxRating = Math.min(3500, progress.rating + 150);
+      }
+      const theme = typeof b.theme === 'string' && b.theme.trim() ? b.theme.trim() : undefined;
+      const puzzle = await puzzleDb.pickNext(
+        { ...(minRating !== undefined ? { minRating } : {}), ...(maxRating !== undefined ? { maxRating } : {}), ...(theme ? { theme } : {}) },
+        progress.recentIds,
+      );
+      if (!puzzle) {
+        res.status(404).json({ error: 'Aucun problème ne correspond à ces filtres' });
+        return;
+      }
+      res.json({ puzzle });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  r.post('/puzzles/result', (req, res) => {
+    const b = req.body as { puzzleId?: unknown; puzzleRating?: unknown; solved?: unknown; usedHint?: unknown };
+    const puzzleId = str(b.puzzleId, 'puzzleId');
+    const puzzleRating = Number(b.puzzleRating);
+    if (!Number.isFinite(puzzleRating)) throw new PathGuardError('Champ invalide : puzzleRating');
+    if (typeof b.solved !== 'boolean') throw new PathGuardError('Champ invalide : solved');
+    const payload = puzzleStore.recordResult({
+      puzzleId,
+      puzzleRating: Math.round(puzzleRating),
+      solved: b.solved,
+      ...(typeof b.usedHint === 'boolean' ? { usedHint: b.usedHint } : {}),
+    });
+    res.json(payload);
+  });
+
+  r.put('/puzzles/progress', (req, res) => {
+    const b = req.body as { rating?: unknown; resetStats?: unknown };
+    const updated = puzzleStore.update({
+      ...(b.rating !== undefined ? { rating: Number(b.rating) } : {}),
+      ...(b.resetStats === true ? { resetStats: true } : {}),
+    });
+    res.json(updated);
+  });
+
+  r.get('/books', (_req, res) => {
+    res.json(bookStore.getConfig());
+  });
+
+  r.put('/books', (req, res) => {
+    const b = (req.body ?? {}) as { dir?: unknown };
+    if (b.dir !== null && b.dir !== undefined && typeof b.dir !== 'string') {
+      throw new PathGuardError('Champ invalide : dir');
+    }
+    const updated = bookStore.setDir(b.dir ?? null);
+    res.json(updated);
   });
 
   r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

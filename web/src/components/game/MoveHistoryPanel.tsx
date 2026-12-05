@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent as ReactKbEvent } from 'react';
 import type { GameState, GameStatus } from '../../domain/chessGame';
+import type { OpeningEntry } from '../../domain/openings';
 import { Icon } from '../ui/Icon';
 
 const REASONS: Record<string, string> = {
@@ -7,7 +8,11 @@ const REASONS: Record<string, string> = {
   insufficient: 'matériel insuffisant', timeout: 'chute du drapeau', resign: 'abandon',
 };
 
-export function MoveHistoryPanel({ game, status, onGoto }: { game: GameState; status: GameStatus; onGoto: (ply: number) => void }) {
+export function MoveHistoryPanel({
+  game, status, opening, onGoto,
+}: {
+  game: GameState; status: GameStatus; opening?: OpeningEntry | null; onGoto: (ply: number) => void;
+}) {
   const ref = useRef<HTMLOListElement>(null);
   useEffect(() => { ref.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }); }, [game.ply]);
 
@@ -32,6 +37,12 @@ export function MoveHistoryPanel({ game, status, onGoto }: { game: GameState; st
   return (
     <section className="panel history" aria-label="Coups" tabIndex={0} onKeyDown={onKeyDown}>
       <h2>Coups</h2>
+      {opening && (
+        <div className="row" style={{ gap: 6, minWidth: 0 }} title={`${opening.eco} — ${opening.name}`}>
+          <span className="chip mono">{opening.eco}</span>
+          <span className="small truncate">{opening.name}</span>
+        </div>
+      )}
       {rows.length === 0 && <p className="muted">Aucun coup joué.</p>}
       <ol ref={ref} className="moves">
         {rows.map((r) => <li key={r.n}><span className="num mono">{r.n}.</span>{cell(r.w)}{cell(r.b)}</li>)}

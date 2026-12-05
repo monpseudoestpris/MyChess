@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -181,5 +182,78 @@ describe('API + WS', () => {
     expect(body.entries[0]?.isDir).toBe(true);
     expect(body.entries[1]?.isExec).toBe(true);
     expect((await fetch(`http://${base}/api/fs/list?dir=relative`)).status).toBe(400);
+  });
+  it('charge un lichess_db_puzzle.csv.zst, tire un puzzle et enregistre le résultat', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rcg-pz-api-'));
+    const csv = path.join(tmp, 'p.csv');
+    const zst = path.join(tmp, 'lichess_db_puzzle.csv.zst');
+    fs.writeFileSync(csv, [
+      'PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags',
+      'pz001,6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1,g8f8 d1d8,1150,60,99,5000,mate mateIn1 backRankMate,https://lichess.org/abcd1234/black#1,',
+    ].join('\n') + '\n');
+    execFileSync('zstd', ['-f', '-q', '-o', zst, csv]);
+
+    const loadRes = await post('/puzzles/load', { filePath: zst });
+    expect(loadRes.status).toBe(200);
+    const loaded = await loadRes.json() as { dataset: { loaded: boolean; indexedCount: number }; progress: { filePath: string } };
+    expect(loaded.dataset.loaded).toBe(true);
+    expect(loaded.dataset.indexedCount).toBe(1);
+    expect(loaded.progress.filePath).toBe(zst);
+
+    const nextRes = await post('/puzzles/next', { theme: 'mateIn1' });
+    expect(nextRes.status).toBe(200);
+    const { puzzle } = await nextRes.json() as { puzzle: { id: string; rating: number } };
+    expect(puzzle.id).toBe('pz001');
+
+    const resPost = await post('/puzzles/result', { puzzleId: puzzle.id, puzzleRating: puzzle.rating, solved: true });
+    expect(resPost.status).toBe(200);
+    const resultBody = await resPost.json() as { progress: { solved: number; streak: number }; update: { delta: number } };
+    expect(resultBody.progress.solved).toBe(1);
+    expect(resultBody.progress.streak).toBe(1);
+    expect(resultBody.update.delta).toBeGreaterThan(0);
+
+    expect((await post('/puzzles/load', { filePath: '/nonexistent/x.csv.zst' })).status).toBe(400);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  it('configure un dossier d\'opening books via /api/books et filtre uniquement les .bin', async () => {
+    const initial = await (await fetch(`http://${base}/api/books`)).json() as { dir: string | null; books: unknown[] };
+    expect(initial.dir).toBeNull();
+    expect(initial.books).toEqual([]);
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rcg-books-'));
+    fs.writeFileSync(path.join(tmp, 'sicilian.bin'), 'bin1');
+    fs.writeFileSync(path.join(tmp, 'Gambit.BIN'), 'bin2');
+    fs.writeFileSync(path.join(tmp, '.hidden.bin'), 'skip');
+    fs.writeFileSync(path.join(tmp, 'readme.txt'), 'skip');
+    fs.mkdirSync(path.join(tmp, 'subdir.bin'));
+
+    const put = (body: unknown) => fetch(`http://${base}/api/books`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    expect((await put({ dir: 'relative/path' })).status).toBe(400);
+    expect((await put({ dir: path.join(tmp, 'nope') })).status).toBe(400);
+
+    const savedRes = await put({ dir: tmp });
+    expect(savedRes.status).toBe(200);
+    const saved = await savedRes.json() as { dir: string; books: Array<{ fileName: string; path: string; label: string }> };
+    expect(saved.dir).toBe(tmp);
+    expect(saved.books.map((b) => b.fileName)).toEqual(['Gambit.BIN', 'sicilian.bin']);
+    expect(saved.books[0]?.label).toBe('Gambit');
+    expect(saved.books[1]?.path).toBe(path.join(tmp, 'sicilian.bin'));
+
+    const fetched = await (await fetch(`http://${base}/api/books`)).json() as { dir: string; books: Array<{ fileName: string }> };
+    expect(fetched.dir).toBe(tmp);
+    expect(fetched.books.map((b) => b.fileName)).toEqual(['Gambit.BIN', 'sicilian.bin']);
+
+    const clearedRes = await put({ dir: null });
+    expect(clearedRes.status).toBe(200);
+    const cleared = await clearedRes.json() as { dir: string | null; books: unknown[] };
+    expect(cleared.dir).toBeNull();
+    expect(cleared.books).toEqual([]);
+
+    fs.rmSync(tmp, { recursive: true, force: true });
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { EngineConfig, PersonalityFileInfo } from '@rcg/shared';
+import type { OpeningBooksConfig, EngineConfig, PersonalityFileInfo } from '@rcg/shared';
 import { api } from '../../services/apiClient';
 import { Icon } from '../ui/Icon';
 import type { GameSettings, Phase, RandomSetup, SideConfig } from '../../state/useChessApp';
@@ -16,16 +16,23 @@ interface Props {
   onUndo: () => void;
   onResign: () => void;
   onOpenEngines: () => void;
+  booksConfig: OpeningBooksConfig;
+  onOpenBooks: () => void;
   random: RandomSetup;
   onRandom: (r: RandomSetup) => void;
   onDraw: () => void;
   onStartRandom: () => void;
 }
 
-function SideEditor({ label, side, engines, onChange }: { label: string; side: SideConfig; engines: EngineConfig[]; onChange: (s: SideConfig) => void }) {
+function SideEditor({
+  label, side, engines, booksConfig, onChange,
+}: {
+  label: string; side: SideConfig; engines: EngineConfig[]; booksConfig: OpeningBooksConfig; onChange: (s: SideConfig) => void;
+}) {
   const [files, setFiles] = useState<PersonalityFileInfo[]>([]);
   const selectedEngine = side.kind === 'engine' ? engines.find((e) => e.id === side.engineId) : undefined;
   const isStockfish = selectedEngine?.dialect === 'stockfish';
+  const isRodent = selectedEngine?.dialect === 'rodent4' || selectedEngine?.dialect === 'rodent5';
   useEffect(() => {
     if (side.kind === 'engine' && side.engineId && !isStockfish) api.listPersonalities(side.engineId).then(setFiles).catch(() => setFiles([]));
     else setFiles([]);
@@ -47,6 +54,13 @@ function SideEditor({ label, side, engines, onChange }: { label: string; side: S
         <select aria-label={`Personnalité ${label}`} value={side.personality ?? ''} onChange={(e) => onChange({ ...side, personality: e.target.value || undefined })}>
           <option value="">Personnalité par défaut</option>
           {files.map((f) => <option key={`${f.origin}${f.fileName}`} value={f.fileName}>{f.fileName.replace(/\.txt$/i, '')}{f.origin === 'app' ? ' (app)' : ''}</option>)}
+        </select>
+      )}
+      {side.kind === 'engine' && isRodent && booksConfig.books.length > 0 && (
+        <select aria-label={`Opening book ${label}`} value={side.bookPath ?? ''} onChange={(e) => onChange({ ...side, bookPath: e.target.value || undefined })}>
+          <option value="">Livre par défaut du moteur</option>
+          <option value="__random__">Livre au hasard ({booksConfig.books.length})</option>
+          {booksConfig.books.map((b) => <option key={b.path} value={b.path}>Livre : {b.label}</option>)}
         </select>
       )}
       {side.kind === 'engine' && isStockfish && (
@@ -93,12 +107,15 @@ export function NewGameControls(p: Props) {
       </div>
       {mode === 'classic' ? (
         <>
-          <SideEditor label="Blancs" side={s.white} engines={p.engines} onChange={(white) => p.onSettings({ ...s, white })} />
-          <SideEditor label="Noirs" side={s.black} engines={p.engines} onChange={(black) => p.onSettings({ ...s, black })} />
+          <SideEditor label="Blancs" side={s.white} engines={p.engines} booksConfig={p.booksConfig} onChange={(white) => p.onSettings({ ...s, white })} />
+          <SideEditor label="Noirs" side={s.black} engines={p.engines} booksConfig={p.booksConfig} onChange={(black) => p.onSettings({ ...s, black })} />
           {p.engines.length === 0 && <p className="note">Aucun moteur configuré. <button className="link" onClick={p.onOpenEngines}>Ajouter un moteur (Stockfish, Rodent…)</button></p>}
         </>
       ) : (
-        <RandomOpponentPanel engines={p.engines} random={p.random} onRandom={p.onRandom} phase={phase} onDraw={p.onDraw} onStart={p.onStartRandom} />
+        <RandomOpponentPanel
+          engines={p.engines} booksConfig={p.booksConfig} random={p.random} onRandom={p.onRandom}
+          phase={phase} onDraw={p.onDraw} onStart={p.onStartRandom} onOpenBooks={p.onOpenBooks}
+        />
       )}
       <div className="form-grid compact">
         <label>Minutes<input type="number" min={0} max={180} value={s.baseMin} onChange={(e) => p.onSettings({ ...s, baseMin: Math.max(0, Number(e.target.value)) })} /></label>

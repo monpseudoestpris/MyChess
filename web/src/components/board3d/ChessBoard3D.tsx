@@ -51,6 +51,7 @@ export function ChessBoard3D(props: Props) {
         <PromotionModal
           color={props.humanSide ?? 'w'}
           pieceStyleId={props.pieceStyleId}
+          pieceModel2dId={props.pieceModel2dId}
           onCancel={() => setPromo(null)}
           onPick={(p) => { props.onMove({ ...promo, promotion: p }); setPromo(null); }}
         />
