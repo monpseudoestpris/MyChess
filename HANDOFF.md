@@ -1,7 +1,7 @@
 # HANDOFF
 
 ## 1. Aperçu du Projet
-GUI d'échecs locale (Node/React/Three.js) dans l'esthétique **Grand Cercle Contemporain** (`DESIGN.md`, Obsidienne & Or Champagne, fontes Noto embarquées) pour moteurs UCI (Stockfish, Rodent IV/V, générique) : **120 personnalités officielles uniques** (**26 Grands Maîtres historiques** issus de Rodent IV/V avec **24 portraits réalistes `.webp`**, **32 Célébrités historiques** vérifiées avec **32 portraits réalistes `.webp`** dont Einstein, Turing, Voltaire, Napoléon, Duchamp, Kubrick, Bogart, Monroe + **62 Figures du Cercle** dont **Beth Harmon 12 ans** à 1480 Elo et **Beth Harmon Niveau Max** sans bridage à 3000 MAX), Elos fixes verrouillés et palmarès `V/N/D`, Atelier Sur-Mesure, 2D/3D avec animations fluides, flèches en relief, courbe Elo SVG, export PGN & bilan Stockfish, **Bases**, **Ouvertures**, **Finales**, **Problèmes**, **Compétition** FIDE et mode **Adversaire Mystère**. Voir `README.md`.
+GUI d'échecs locale (Node/React/Three.js) dans l'esthétique **Grand Cercle Contemporain** (`DESIGN.md`, Obsidienne & Or Champagne, fontes Noto embarquées) pour moteurs UCI (Stockfish, Rodent IV/V, générique) : **121 personnalités officielles uniques** (**26 Grands Maîtres historiques** issus de Rodent IV/V avec **24 portraits réalistes `.webp`**, **32 Célébrités historiques** vérifiées avec **32 portraits réalistes `.webp`** dont Einstein, Turing, Voltaire, Napoléon, Duchamp, Kubrick, Bogart, Monroe + **63 Figures du Cercle** dont **Beth Harmon 12 ans** à 1480 Elo, **Beth Harmon Niveau Max** et **Le Bétonneur** sans bridage à 3000 MAX), Elos fixes verrouillés et palmarès `V/N/D`, Atelier Sur-Mesure, 2D/3D avec animations fluides, flèches en relief, courbe Elo SVG, export PGN & bilan Stockfish, **Bases**, **Ouvertures**, **Finales**, **Problèmes**, **Compétition** FIDE et mode **Adversaire Mystère**. Voir `README.md`.
 
 ## 2. Santé de Référence
 `npm run typecheck`, `npm test` (79 serveur + 93 web = 172/172) et `npm run build` verts.
@@ -10,6 +10,8 @@ GUI d'échecs locale (Node/React/Three.js) dans l'esthétique **Grand Cercle Con
 Aucun (dernier terminé : `plan/2026-12-07/filigree-3d-elvish-metal.md`).
 
 ## 4. Travaux Ponctuels Récents
+- **Personnalité Rodent V « Le Bétonneur » (3000 MAX, blocus de pions)** :
+  - Ajout de `r5-32-le-betonneur` (**Le Bétonneur** — *La Muraille de Pions Absolue*) dans `server/src/personalities/officialPersonalitiesR5.ts` et `data/personalities/rodent5/r5-32-le-betonneur.txt` (`UCI_LimitStrength = false`, `nnueWeight = 205`, `hceWeight = 145`, `likesClosed = 256`, `OwnPawns = 280`, `OppPassers = 280`, `OppMobility = 280`, `OwnSafety = 230`, ouvertures *Système de Londres* & *Défense Hippopotame*), portrait studio `web/public/portraits/rodent5/r5-32-le-betonneur.webp` (`480×600`), tests mis à jour (`rodentCatalog.test.ts`, `api.test.ts`, `openingRepertoire.test.ts`).
 - **3 modèles 2D luxueux (`web/src/themes/pieceModels2dLuxurySets.ts`)** :
   - Ajout de **Régence Impériale** (`imperial-regence`), **Grand Cercle (Orfèvrerie)** (`grand-cercle-luxe`) et **Vénitien Baroque** (`venetian-baroque`) dans `pieceModels2d.ts` (10 modèles 2D au total, couverts par `web/tests/themes.test.ts`).
 - **Modélisation 3D du jeu Filigrane Elfique (Forgé)** (`plan/2026-12-07/filigree-3d-elvish-metal.md` TERMINÉ) :

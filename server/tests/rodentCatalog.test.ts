@@ -12,7 +12,7 @@ import {
 const DATA = path.resolve(__dirname, '../../data/personalities');
 const PUBLIC_DIR = path.resolve(__dirname, '../../web/public');
 
-describe('rodentCatalog & 120 personnalités officielles (Cercle + Grands Maîtres + Célébrités)', () => {
+describe('rodentCatalog & 121 personnalités officielles (Cercle + Grands Maîtres + Célébrités)', () => {
   it('chaque réglage (spin/check) a une description et ses effets bas/haut', () => {
     for (const it of RODENT_CATALOG.filter((c) => c.type !== 'string')) {
       expect(it.description.trim(), it.name).not.toBe('');
@@ -26,11 +26,11 @@ describe('rodentCatalog & 120 personnalités officielles (Cercle + Grands Maîtr
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('120 personnalités officielles uniques (69 R4 + 51 R5) dont 26 Grands Maîtres, 32 Célébrités et 62 Le Cercle', () => {
-    expect(OFFICIAL_PERSONALITIES).toHaveLength(120);
-    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.id)).size).toBe(120);
-    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.name)).size).toBe(120);
-    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.fileName)).size).toBe(120);
+  it('121 personnalités officielles uniques (69 R4 + 52 R5) dont 26 Grands Maîtres, 32 Célébrités et 63 Le Cercle', () => {
+    expect(OFFICIAL_PERSONALITIES).toHaveLength(121);
+    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.id)).size).toBe(121);
+    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.name)).size).toBe(121);
+    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.fileName)).size).toBe(121);
 
     const gms = OFFICIAL_PERSONALITIES.filter((p) => p.collection === 'grandmaster');
     expect(gms).toHaveLength(26);
@@ -41,7 +41,7 @@ describe('rodentCatalog & 120 personnalités officielles (Cercle + Grands Maîtr
     const r4 = listOfficialByDialect('rodent4');
     const r5 = listOfficialByDialect('rodent5');
     expect(r4).toHaveLength(69);
-    expect(r5).toHaveLength(51);
+    expect(r5).toHaveLength(52);
 
     const cercleR4 = new Map<string, number>();
     for (const p of r4.filter((m) => m.collection !== 'grandmaster' && m.collection !== 'celebrity')) {
@@ -61,7 +61,7 @@ describe('rodentCatalog & 120 personnalités officielles (Cercle + Grands Maîtr
     expect(cercleR5.get('club')).toBe(6);
     expect(cercleR5.get('tournoi')).toBe(6);
     expect(cercleR5.get('maitre')).toBe(6);
-    expect(cercleR5.get('elite')).toBe(7);
+    expect(cercleR5.get('elite')).toBe(8);
   });
 
   it.each(['rodent4', 'rodent5'] as const)('fichiers & spécifications %s : portraits, options connues, Elo verrouillé et plages valides', (dialect) => {

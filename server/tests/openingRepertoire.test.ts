@@ -14,7 +14,7 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const UCI_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 
 describe('openingRepertoire', () => {
-  it('couvre 100 % des ouvertures favorites des 120 personnalités officielles', () => {
+  it('couvre 100 % des ouvertures favorites des 121 personnalités officielles', () => {
     const missing: string[] = [];
     for (const spec of OFFICIAL_SPECS) {
       for (const label of spec.favoriteOpenings) {
