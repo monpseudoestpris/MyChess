@@ -1,6 +1,7 @@
 import type { EngineConfig } from '@rcg/shared';
 import { pvToSan } from '../../domain/chessGame';
 import { formatScore } from '../board/EvalBar';
+import { Icon } from '../ui/Icon';
 import type { AdvisorHint } from '../../state/useChessApp';
 
 interface Props {
@@ -9,6 +10,8 @@ interface Props {
   onEngine: (id: string) => void;
   auto: boolean;
   onAuto: (v: boolean) => void;
+  moveCheck: boolean;
+  onMoveCheck: (v: boolean) => void;
   loading: boolean;
   hint: AdvisorHint | null;
   disabled: boolean;
@@ -49,7 +52,7 @@ export function AdvisorPanel(p: Props) {
               disabled={p.disabled || !p.engineId || p.loading}
               onClick={p.onRequestHint}
             >
-              {p.loading ? 'Réflexion…' : '💡 Conseil'}
+              {p.loading ? 'Réflexion…' : <><Icon name="sparkles" size={15} /> Conseil</>}
             </button>
             <label className="check">
               <input
@@ -71,6 +74,19 @@ export function AdvisorPanel(p: Props) {
               ))}
             </select>
           </div>
+          <label
+            className="check"
+            style={{ marginBottom: p.hint ? 8 : 0 }}
+            title="Si coché, le moteur tourne en arrière-plan pour demander confirmation uniquement en cas de grosse gaffe (perte d'une pièce ou mat). Si décoché, le moteur ne tourne pas."
+          >
+            <input
+              type="checkbox"
+              checked={p.moveCheck}
+              disabled={p.disabled || !p.engineId}
+              onChange={(e) => p.onMoveCheck(e.target.checked)}
+            />
+            <span>« Es-tu sûr de ton coup ? » (grosses gaffes uniquement)</span>
+          </label>
 
           {p.hint && sanMove && (
             <div className="comp-result">
@@ -84,7 +100,7 @@ export function AdvisorPanel(p: Props) {
                   type="button"
                   onClick={() => p.onPlayHint(p.hint!.move)}
                 >
-                  ▶ Jouer {sanMove}
+                  <Icon name="play" size={14} /> Jouer {sanMove}
                 </button>
               )}
             </div>

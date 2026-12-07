@@ -4,6 +4,7 @@ import {
   type EngineConfig, type PersonalityCatalogItem, type PersonalityFileInfo,
 } from '@rcg/shared';
 import { api, type InspectResult } from '../../services/apiClient';
+import { Icon } from '../ui/Icon';
 import { PersonalityListSidebar } from './PersonalityListSidebar';
 import { PersonalityStyleSliders } from './PersonalityStyleSliders';
 import { PersonalityRawEditor } from './PersonalityRawEditor';
@@ -11,6 +12,7 @@ import { PersonalitySliderGroup, type EditorItem } from './PersonalitySliderGrou
 
 interface Props {
   engines: EngineConfig[];
+  initialFile?: { engineId: string; fileName: string } | null;
   onUse: (engineId: string, fileName: string, side: 'white' | 'black') => void;
 }
 
@@ -36,8 +38,8 @@ function toItems(catalog: PersonalityCatalogItem[], inspect: InspectResult | nul
   return items;
 }
 
-export function PersonalityStudio({ engines, onUse }: Props) {
-  const [engineId, setEngineId] = useState<string>('');
+export function PersonalityStudio({ engines, initialFile, onUse }: Props) {
+  const [engineId, setEngineId] = useState<string>(() => initialFile?.engineId || engines[0]?.id || '');
   const engine = engines.find((e) => e.id === engineId);
   const [files, setFiles] = useState<PersonalityFileInfo[]>([]);
   const [current, setCurrent] = useState<PersonalityFileInfo | null>(null);
@@ -49,26 +51,44 @@ export function PersonalityStudio({ engines, onUse }: Props) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [tab, setTab] = useState<'visual' | 'raw'>('visual');
 
-  useEffect(() => { if (!engineId && engines[0]) setEngineId(engines[0].id); }, [engines, engineId]);
+  useEffect(() => {
+    if (initialFile?.engineId && engines.some((e) => e.id === initialFile.engineId)) {
+      setEngineId(initialFile.engineId);
+    } else if (!engineId && engines[0]) {
+      setEngineId(engines[0].id);
+    }
+  }, [engines, engineId, initialFile]);
 
   const refresh = useCallback(async (id: string) => {
-    setFiles(await api.listPersonalities(id));
+    const all = await api.listPersonalities(id);
+    // Les 60 personnalités officielles sont protégées en lecture seule dans la Galerie Officielle.
+    const customOnly = all.filter((f) => !f.official);
+    setFiles(customOnly);
+    return customOnly;
   }, []);
+
+  const open = useCallback(async (f: PersonalityFileInfo, targetEngineId?: string) => {
+    const eid = targetEngineId ?? engine?.id;
+    if (!eid) return;
+    try {
+      const content = await api.readPersonality(eid, f.fileName);
+      setCurrent(f); setText(content); setOriginal(content); setTarget(f.origin); setMsg(null);
+    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }); }
+  }, [engine?.id]);
 
   useEffect(() => {
     if (!engine) return;
     setCurrent(null); setText(''); setOriginal(''); setInspect(null); setMsg(null);
-    refresh(engine.id).catch(() => setFiles([]));
+    refresh(engine.id)
+      .then((customOnly) => {
+        if (initialFile && initialFile.engineId === engine.id) {
+          const match = customOnly.find((f) => f.fileName === initialFile.fileName);
+          if (match) void open(match, engine.id);
+        }
+      })
+      .catch(() => setFiles([]));
     api.catalog(engine.dialect).then(setCatalog).catch(() => setCatalog([]));
-  }, [engine, refresh]);
-
-  const open = async (f: PersonalityFileInfo) => {
-    if (!engine) return;
-    try {
-      const content = await api.readPersonality(engine.id, f.fileName);
-      setCurrent(f); setText(content); setOriginal(content); setTarget(f.origin); setMsg(null);
-    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }); }
-  };
+  }, [engine, refresh, initialFile, open]);
 
   const style = 'setoption'; // tous les fichiers Rodent (IV et V) utilisent `setoption name X value Y`
   const doc = useMemo(() => parsePersonality(text), [text]);
@@ -115,31 +135,38 @@ export function PersonalityStudio({ engines, onUse }: Props) {
   };
 
   if (engines.length === 0) {
-    return <section className="panel"><h2>Personnalités</h2><p className="muted">Ajoutez d'abord un moteur Rodent via « Moteurs ».</p></section>;
+    return <section className="panel"><h2>Atelier Sur-Mesure</h2><p className="muted">Ajoutez d'abord un moteur Rodent via « Moteurs ».</p></section>;
   }
 
   return (
-    <section className="studio" aria-label="Atelier de personnalités">
+    <section className="studio" aria-label="Atelier de personnalités sur-mesure">
       <header className="studio-head">
-        <h2>Personnalités</h2>
+        <h2>Fichiers sur-mesure</h2>
         <label className="field-inline"><span>Moteur</span>
           <select value={engineId} onChange={(e) => setEngineId(e.target.value)}>{engines.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
         </label>
-        <button onClick={discover} title="Lance le moteur pour lister toutes ses options">Découvrir les options</button>
+        <button type="button" onClick={discover} title="Lance le moteur pour lister toutes ses options">
+          <Icon name="search" size={15} />
+          Découvrir les options
+        </button>
       </header>
       <div className="studio-body">
         <PersonalityListSidebar
-          files={files} selected={current?.fileName ?? null} onSelect={open} onNew={create}
+          files={files} selected={current?.fileName ?? null} onSelect={(f) => void open(f)} onNew={create}
           onDuplicate={duplicate} onDelete={remove} canModify={!!current}
         />
         <div className="studio-main">
           {msg && <p className={msg.ok ? 'note ok' : 'note err'} role="status">{msg.text}</p>}
-          {!current ? <p className="muted">Sélectionnez ou créez une personnalité.</p> : (
+          {!current ? (
+            <p className="muted">
+              Sélectionnez une création existante, créez un nouveau fichier ou cliquez sur « Dupliquer dans l’Atelier Sur-Mesure » depuis la Galerie Officielle.
+            </p>
+          ) : (
             <>
               <div className="row wrap between">
                 <div className="seg" role="tablist">
-                  <button role="tab" aria-selected={tab === 'visual'} className={tab === 'visual' ? 'on' : ''} onClick={() => setTab('visual')}>Visuel</button>
-                  <button role="tab" aria-selected={tab === 'raw'} className={tab === 'raw' ? 'on' : ''} onClick={() => setTab('raw')}>Fichier .txt</button>
+                  <button type="button" role="tab" aria-selected={tab === 'visual'} className={tab === 'visual' ? 'on' : ''} onClick={() => setTab('visual')}>Visuel</button>
+                  <button type="button" role="tab" aria-selected={tab === 'raw'} className={tab === 'raw' ? 'on' : ''} onClick={() => setTab('raw')}>Fichier .txt</button>
                 </div>
                 <div className="row wrap">
                   <label className="field-inline"><span>Enregistrer dans</span>
@@ -148,7 +175,8 @@ export function PersonalityStudio({ engines, onUse }: Props) {
                       {engine?.dialect !== 'stockfish' && <option value="engine">Dossier du moteur</option>}
                     </select>
                   </label>
-                  <button className="primary" disabled={!dirty && target === current.origin} onClick={() => save(current.fileName, target, text)}>
+                  <button type="button" className="primary" disabled={!dirty && target === current.origin} onClick={() => save(current.fileName, target, text)}>
+                    <Icon name="save" size={15} />
                     Enregistrer{dirty ? <span className="dirty-dot" aria-label="modifications non enregistrées" /> : null}
                   </button>
                 </div>
@@ -171,8 +199,8 @@ export function PersonalityStudio({ engines, onUse }: Props) {
               ) : <PersonalityRawEditor text={text} original={original} onChange={setText} />}
               <div className="row wrap">
                 <span className="muted small grow-label">Jouer avec cette personnalité :</span>
-                <button disabled={dirty} onClick={() => onUse(engineId, current.fileName, 'white')}>Blancs</button>
-                <button disabled={dirty} onClick={() => onUse(engineId, current.fileName, 'black')}>Noirs</button>
+                <button type="button" disabled={dirty} onClick={() => onUse(engineId, current.fileName, 'white')}>Blancs</button>
+                <button type="button" disabled={dirty} onClick={() => onUse(engineId, current.fileName, 'black')}>Noirs</button>
                 {dirty && <span className="muted small">(enregistrez d'abord)</span>}
               </div>
             </>

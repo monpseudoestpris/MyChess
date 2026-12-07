@@ -23,6 +23,9 @@ export function PieceDefs({ styleId, idPrefix = '' }: { styleId?: string; idPref
       <filter id={`${idPrefix}pg-shadow`} x="-30%" y="-30%" width="160%" height="160%">
         <feDropShadow dx="0" dy="0.025" stdDeviation="0.02" floodColor="#000" floodOpacity="0.45" />
       </filter>
+      <filter id={`${idPrefix}pg-shadow-drag`} x="-45%" y="-45%" width="190%" height="190%">
+        <feDropShadow dx="0" dy="0.095" stdDeviation="0.055" floodColor="#000" floodOpacity="0.58" />
+      </filter>
     </defs>
   );
 }
@@ -47,10 +50,18 @@ export const PieceSprite2D = memo(function PieceSprite2D({ type, color, x, y, dr
   const stroke = white ? pal.whiteStroke : pal.blackStroke;
   const accent = white ? pal.whiteAccent : pal.blackAccent;
   const strokeWidth = geom.crispEdges ? Math.min(pal.strokeWidth, 0.012) : pal.strokeWidth;
+  const transform = dragging
+    ? `translate(${x + 0.5} ${y + 0.5}) scale(1.12) translate(-0.5 -0.5)`
+    : `translate(${x} ${y})`;
+  const filter = dragging
+    ? `url(#${idPrefix}pg-shadow-drag)`
+    : pal.shadow
+      ? `url(#${idPrefix}pg-shadow)`
+      : undefined;
   return (
     <g
-      transform={`translate(${x} ${y})`}
-      filter={dragging || !pal.shadow ? undefined : `url(#${idPrefix}pg-shadow)`}
+      transform={transform}
+      filter={filter}
       style={{ pointerEvents: 'none' }}
       strokeLinejoin={geom.crispEdges ? 'miter' : 'round'}
       shapeRendering={geom.crispEdges ? 'crispEdges' : undefined}

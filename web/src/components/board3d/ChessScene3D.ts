@@ -8,6 +8,14 @@ import { createPieceSetProvider } from '../../themes/pieceModelFactory';
 import { DEFAULT_PIECE_MODEL_ID } from '../../themes/pieceModelRegistry';
 import { createMorphBoard3D, type CustomBoard3DInstance } from '../../themes/morphChessProvider';
 import { ARROW_PALETTE, arrowColor, parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
+import {
+  createDragOrigin,
+  hasExceededDragThreshold,
+  isPrimaryPointerEvent,
+  resolveDropOutcome,
+  type DragOrigin,
+} from '../board/boardDrag';
+import { computePieceAnimations } from '../board/pieceAnimation';
 
 const FILES = 'abcdefgh';
 export type CameraPreset = 'white' | 'black' | 'iso' | 'top';
@@ -21,7 +29,14 @@ export interface SceneCallbacks {
   requestPromotion: (from: string, to: string) => void;
 }
 
-interface Tween { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t0: number; dur: number }
+interface Tween { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t0: number; dur: number; arcHeight: number }
+
+interface Drag3D {
+  origin: DragOrigin;
+  obj: THREE.Object3D;
+  targetPos: THREE.Vector3;
+  hoverSquare: string | null;
+}
 
 const ARROW_COLORS = ARROW_PALETTE.map((c) => Number.parseInt(c.slice(1), 16));
 
@@ -70,7 +85,9 @@ export class ChessScene3D {
   private arrows: ArrowSpec[] = [];
   private raycaster = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  private dragging: { from: string; obj: THREE.Object3D; moved: boolean } | null = null;
+  private dragging: Drag3D | null = null;
+  private lastDragDrop: { from: string; to: string; pos: THREE.Vector3; t0: number } | null = null;
+  private hoverPlayable = false;
   private disposed = false;
   private reflectionTex: THREE.Texture | null = null;
   private contactShadowGeo: THREE.PlaneGeometry;
@@ -121,6 +138,9 @@ export class ChessScene3D {
     el.addEventListener('pointerdown', this.onDown);
     el.addEventListener('pointermove', this.onMoveEvt);
     el.addEventListener('pointerup', this.onUp);
+    el.addEventListener('pointercancel', this.onCancel);
+    el.addEventListener('lostpointercapture', this.onCancel);
+    el.addEventListener('pointerleave', this.onLeave);
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
@@ -321,21 +341,62 @@ export class ChessScene3D {
 
   // ---------- position ----------
   setPosition(fen: string, lastMove: { from: string; to: string } | null): void {
+    const prevFen = this.fen;
     this.fen = fen;
     this.lastMove = lastMove;
     if (!this.pieceMats) return;
+    if (prevFen === fen && this.pieces.size > 0) {
+      this.drawOverlay();
+      return;
+    }
     const target = new Map(parseFenPieces(fen).map((p) => [p.square, p]));
     const old = this.pieces;
     const next = new Map<string, THREE.Object3D>();
+    const anims = computePieceAnimations(prevFen, fen, lastMove);
     const same = (o: THREE.Object3D | undefined, sq: string) => {
       const t = target.get(sq);
       return !!o && !!t && o.userData.type === t.type && o.userData.color === t.color;
     };
-    if (lastMove && same(old.get(lastMove.from), lastMove.to) && !same(old.get(lastMove.to), lastMove.to)) {
-      const obj = old.get(lastMove.from) as THREE.Object3D;
-      old.delete(lastMove.from);
-      this.tweens.push({ obj, from: obj.position.clone(), to: this.squarePos(lastMove.to), t0: performance.now(), dur: 260 });
-      next.set(lastMove.to, obj);
+    const now = performance.now();
+    const drop = this.lastDragDrop;
+    this.lastDragDrop = null;
+    for (const anim of anims) {
+      const obj = old.get(anim.from);
+      const isDroppedPiece = drop !== null && drop.from === anim.from && drop.to === anim.to;
+      if (obj && same(obj, anim.to) && !next.has(anim.to)) {
+        old.delete(anim.from);
+        this.tweens = this.tweens.filter((t) => t.obj !== obj);
+        const startPos = isDroppedPiece ? drop.pos.clone() : obj.position.clone();
+        this.tweens.push({
+          obj,
+          from: startPos,
+          to: this.squarePos(anim.to),
+          t0: now,
+          dur: isDroppedPiece ? 115 : 260,
+          arcHeight: isDroppedPiece ? 0 : 0.35,
+        });
+        next.set(anim.to, obj);
+      } else if (obj && !next.has(anim.to)) {
+        // Cas promotion / dé-promotion : on crée le nouveau modèle à la case de départ puis on l'anime
+        const p = target.get(anim.to);
+        if (p) {
+          old.delete(anim.from);
+          this.pieceGroup.remove(obj);
+          this.tweens = this.tweens.filter((t) => t.obj !== obj);
+          const mesh = this.provider.createPiece(p.type, this.pieceMats[p.color], p.color);
+          const contact = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
+          contact.rotation.x = -Math.PI / 2;
+          contact.position.y = 0.002;
+          contact.renderOrder = 1;
+          mesh.add(contact);
+          mesh.userData = { type: p.type, color: p.color, contactShadow: contact };
+          mesh.rotation.y = p.color === 'b' ? Math.PI : 0;
+          mesh.position.copy(obj.position);
+          this.pieceGroup.add(mesh);
+          this.tweens.push({ obj: mesh, from: obj.position.clone(), to: this.squarePos(anim.to), t0: now, dur: 260, arcHeight: 0.35 });
+          next.set(anim.to, mesh);
+        }
+      }
     }
     for (const [sq, p] of target) {
       if (next.has(sq)) continue;
@@ -347,7 +408,7 @@ export class ChessScene3D {
       contact.position.y = 0.002;
       contact.renderOrder = 1;
       mesh.add(contact);
-      mesh.userData = { type: p.type, color: p.color };
+      mesh.userData = { type: p.type, color: p.color, contactShadow: contact };
       mesh.rotation.y = p.color === 'b' ? Math.PI : 0;
       mesh.position.copy(this.squarePos(sq));
       this.pieceGroup.add(mesh);
@@ -380,7 +441,8 @@ export class ChessScene3D {
     if (this.checkSquare) flat(this.checkSquare, 0xdc2626, 0.6);
     if (this.selected) {
       flat(this.selected, 0xffd60a, 0.5);
-      for (const t of this.cb.legalTargets(this.selected)) {
+      const legal = this.cb.legalTargets(this.selected);
+      for (const t of legal) {
         const dot = new THREE.Mesh(
           new THREE.CircleGeometry(this.pieces.has(t) ? 0.42 : 0.15, 24),
           new THREE.MeshBasicMaterial({ color: 0x1b1b1b, transparent: true, opacity: 0.4, depthWrite: false }),
@@ -389,20 +451,67 @@ export class ChessScene3D {
         dot.position.copy(this.squarePos(t, 0.006));
         this.overlayGroup.add(dot);
       }
+      const hoverSq = this.dragging?.origin.moved ? this.dragging.hoverSquare : null;
+      if (hoverSq && hoverSq !== this.selected && legal.includes(hoverSq)) {
+        flat(hoverSq, 0xe3c07b, 0.34);
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.41, 0.48, 32),
+          new THREE.MeshBasicMaterial({ color: 0xf4d892, transparent: true, opacity: 0.9, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.copy(this.squarePos(hoverSq, 0.008));
+        this.overlayGroup.add(ring);
+      }
     }
     for (const a of this.arrows) {
-      const from = this.squarePos(a.from, 0.08), to = this.squarePos(a.to, 0.08);
+      const from = this.squarePos(a.from, 0.065), to = this.squarePos(a.to, 0.065);
       const dir = to.clone().sub(from);
       const len = dir.length();
-      if (len < 0.01) continue;
+      if (len < 0.05) continue;
       dir.normalize();
       const color = ARROW_COLORS[Math.min(Math.max(0, a.rank), ARROW_COLORS.length - 1)] as number;
-      this.overlayGroup.add(new THREE.ArrowHelper(dir, from, len - 0.1, color, 0.38, 0.3));
+      const headLen = Math.min(0.38, len * 0.44);
+      const headR = 0.165 - Math.min(a.rank, 2) * 0.015;
+      const shaftR = 0.055 - Math.min(a.rank, 2) * 0.006;
+      const totalLen = Math.max(headLen + 0.08, len - 0.14);
+      const shaftLen = totalLen - headLen;
+
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: a.rank === 0 ? 0.24 : 0.14,
+        roughness: 0.34,
+        metalness: 0.24,
+        transparent: true,
+        opacity: a.rank === 0 ? 0.94 : 0.78,
+      });
+
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(shaftR * 1.9, shaftR * 2.1, 0.032, 20), mat);
+      base.position.copy(from);
+      base.castShadow = true;
+      this.overlayGroup.add(base);
+
+      const arrowGroup = new THREE.Group();
+      arrowGroup.position.copy(from);
+      arrowGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(shaftR, shaftR, shaftLen, 16), mat);
+      shaft.position.y = shaftLen / 2;
+      shaft.castShadow = true;
+      arrowGroup.add(shaft);
+
+      const head = new THREE.Mesh(new THREE.ConeGeometry(headR, headLen, 20), mat);
+      head.position.y = shaftLen + headLen / 2;
+      head.castShadow = true;
+      arrowGroup.add(head);
+
+      this.overlayGroup.add(arrowGroup);
+
       if (a.label) {
         const sprite = this.createArrowLabelSprite(a.label, arrowColor(a.rank));
         if (sprite) {
           sprite.position.lerpVectors(from, to, 0.54);
-          sprite.position.y += 0.24;
+          sprite.position.y += 0.26;
           this.overlayGroup.add(sprite);
         }
       }
@@ -447,57 +556,165 @@ export class ChessScene3D {
   }
 
   // ---------- interaction ----------
-  private pickSquare(e: PointerEvent): { sq: string | null; point: THREE.Vector3 | null } {
+  private setRayFromPointer(e: PointerEvent): void {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
+  }
+
+  private pickSquare(e: PointerEvent): { sq: string | null; point: THREE.Vector3 | null } {
+    this.setRayFromPointer(e);
     const hit = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.plane, hit)) return { sq: null, point: null };
     return { sq: worldToSquare(hit.x, hit.z), point: hit };
   }
 
-  private canPick(sq: string): boolean {
+  /** Raycast direct sur les meshes 3D des pièces (indispensable pour saisir la tête d'un Roi/Dame en perspective). */
+  private pickPieceSquare(e: PointerEvent, onlyHuman: boolean): string | null {
+    this.setRayFromPointer(e);
+    const human = this.cb.getHumanSide();
+    const candidates: THREE.Object3D[] = [];
+    const objToSquare = new Map<THREE.Object3D, string>();
+    for (const [sq, obj] of this.pieces) {
+      if (onlyHuman && obj.userData.color !== human) continue;
+      candidates.push(obj);
+      objToSquare.set(obj, sq);
+    }
+    if (candidates.length === 0) return null;
+    const hits = this.raycaster.intersectObjects(candidates, true);
+    for (const hit of hits) {
+      let cur: THREE.Object3D | null = hit.object;
+      while (cur) {
+        const sq = objToSquare.get(cur);
+        if (sq) return sq;
+        cur = cur.parent;
+      }
+    }
+    return null;
+  }
+
+  private canPick(sq: string | null): boolean {
+    if (!sq) return false;
     const o = this.pieces.get(sq);
     return this.cb.isInteractive() && !!o && o.userData.color === this.cb.getHumanSide();
   }
 
-  private attempt(from: string, to: string): void {
+  private updateCursor(): void {
+    const el = this.renderer.domElement;
+    if (this.dragging?.origin.moved) el.style.cursor = 'grabbing';
+    else if (this.hoverPlayable) el.style.cursor = 'grab';
+    else el.style.cursor = '';
+  }
+
+  private snapBackPiece(from: string, obj: THREE.Object3D): void {
+    const home = this.squarePos(from);
+    this.tweens = this.tweens.filter((t) => t.obj !== obj);
+    if (obj.position.distanceTo(home) < 0.02) {
+      obj.position.copy(home);
+      this.syncContactShadow(obj);
+      return;
+    }
+    this.tweens.push({
+      obj,
+      from: obj.position.clone(),
+      to: home,
+      t0: performance.now(),
+      dur: 140,
+      arcHeight: 0.08,
+    });
+  }
+
+  private attempt(from: string, to: string, dropPos?: THREE.Vector3): void {
     this.selected = null;
     this.dragging = null;
     this.controls.enabled = true;
+    this.updateCursor();
     if (from !== to && this.cb.legalTargets(from).includes(to)) {
-      if (this.cb.needsPromotion(from, to)) this.cb.requestPromotion(from, to);
-      else this.cb.onMove({ from, to });
+      if (this.cb.needsPromotion(from, to)) {
+        const obj = this.pieces.get(from);
+        if (obj) this.snapBackPiece(from, obj);
+        this.cb.requestPromotion(from, to);
+      } else {
+        if (dropPos) this.lastDragDrop = { from, to, pos: dropPos.clone(), t0: performance.now() };
+        this.cb.onMove({ from, to });
+      }
+    } else {
+      const obj = this.pieces.get(from);
+      if (obj) this.snapBackPiece(from, obj);
     }
     this.drawOverlay();
-    this.snapBack();
-  }
-
-  /** Replace toute pièce non animée sur sa case (coup refusé ou en attente de promotion). */
-  private snapBack(): void {
-    for (const [sq, o] of this.pieces) if (!this.tweens.some((t) => t.obj === o)) o.position.copy(this.squarePos(sq));
   }
 
   private onDown = (e: PointerEvent): void => {
-    if (!this.cb.isInteractive()) return;
-    const { sq } = this.pickSquare(e);
-    if (!sq) return;
-    if (this.selected && this.cb.legalTargets(this.selected).includes(sq)) { this.attempt(this.selected, sq); return; }
-    if (this.canPick(sq)) {
-      this.selected = sq;
-      this.dragging = { from: sq, obj: this.pieces.get(sq) as THREE.Object3D, moved: false };
+    if (!this.cb.isInteractive() || !isPrimaryPointerEvent(e)) return;
+    const boardHit = this.pickSquare(e);
+    const anyPieceSq = this.pickPieceSquare(e, false);
+
+    // Clic sur une cible légale (case vide ou pièce adverse capturable) après sélection préalable
+    if (this.selected) {
+      const legal = this.cb.legalTargets(this.selected);
+      const targetSq = (anyPieceSq && legal.includes(anyPieceSq))
+        ? anyPieceSq
+        : (boardHit.sq && legal.includes(boardHit.sq))
+          ? boardHit.sq
+          : null;
+      if (targetSq) {
+        this.attempt(this.selected, targetSq);
+        return;
+      }
+    }
+
+    // Priorité au raycast direct sur nos propres pièces 3D, puis repli sur la case au sol
+    const ownPieceSq = this.pickPieceSquare(e, true) ?? (this.canPick(boardHit.sq) ? boardHit.sq : null);
+    if (ownPieceSq && this.canPick(ownPieceSq)) {
+      const obj = this.pieces.get(ownPieceSq) as THREE.Object3D;
+      this.selected = ownPieceSq;
+      this.tweens = this.tweens.filter((t) => t.obj !== obj);
+      this.dragging = {
+        origin: createDragOrigin(ownPieceSq, e.pointerId, e.clientX, e.clientY),
+        obj,
+        targetPos: obj.position.clone(),
+        hoverSquare: ownPieceSq,
+      };
       this.controls.enabled = false;
       this.renderer.domElement.setPointerCapture(e.pointerId);
-    } else this.selected = null;
+      this.updateCursor();
+    } else {
+      this.selected = null;
+    }
     this.drawOverlay();
   };
 
   private onMoveEvt = (e: PointerEvent): void => {
-    if (!this.dragging) return;
-    const { point } = this.pickSquare(e);
+    const d = this.dragging;
+    if (!d) {
+      if (!this.cb.isInteractive()) {
+        if (this.hoverPlayable) { this.hoverPlayable = false; this.updateCursor(); }
+        return;
+      }
+      const ownSq = this.pickPieceSquare(e, true) ?? this.pickSquare(e).sq;
+      const playable = this.canPick(ownSq);
+      if (playable !== this.hoverPlayable) {
+        this.hoverPlayable = playable;
+        this.updateCursor();
+      }
+      return;
+    }
+
+    const { sq, point } = this.pickSquare(e);
     if (!point) return;
-    this.dragging.moved = true;
-    this.dragging.obj.position.set(point.x, this.surfaceY + 0.35, point.z);
+
+    if (!d.origin.moved) {
+      if (!hasExceededDragThreshold(d.origin, e.clientX, e.clientY)) return;
+      d.origin.moved = true;
+      this.updateCursor();
+    }
+
+    d.targetPos.set(point.x, this.surfaceY + 0.48, point.z);
+    if (d.hoverSquare !== sq) {
+      d.hoverSquare = sq;
+      this.drawOverlay();
+    }
   };
 
   private onUp = (e: PointerEvent): void => {
@@ -505,10 +722,55 @@ export class ChessScene3D {
     if (!d) return;
     this.controls.enabled = true;
     this.dragging = null;
-    const { sq } = this.pickSquare(e);
-    if (d.moved && sq) this.attempt(d.from, sq);
-    else { d.obj.position.copy(this.squarePos(d.from)); this.drawOverlay(); }
+    if (this.renderer.domElement.hasPointerCapture(e.pointerId)) {
+      this.renderer.domElement.releasePointerCapture(e.pointerId);
+    }
+    const { sq, point } = this.pickSquare(e);
+    const outcome = resolveDropOutcome(d.origin, sq, this.cb.legalTargets(d.origin.from));
+    if (outcome.kind === 'move') {
+      if (point) {
+        d.obj.position.set(point.x, Math.max(d.obj.position.y, this.surfaceY + 0.12), point.z);
+        this.syncContactShadow(d.obj);
+      }
+      this.attempt(outcome.from, outcome.to, d.obj.position);
+    } else if (outcome.kind === 'snap-back') {
+      this.snapBackPiece(outcome.from, d.obj);
+      this.updateCursor();
+      this.drawOverlay();
+    } else {
+      d.obj.position.copy(this.squarePos(d.origin.from));
+      this.syncContactShadow(d.obj);
+      this.updateCursor();
+      this.drawOverlay();
+    }
   };
+
+  private onCancel = (): void => {
+    const d = this.dragging;
+    if (!d) return;
+    this.controls.enabled = true;
+    this.dragging = null;
+    this.snapBackPiece(d.origin.from, d.obj);
+    this.updateCursor();
+    this.drawOverlay();
+  };
+
+  private onLeave = (): void => {
+    if (!this.dragging && this.hoverPlayable) {
+      this.hoverPlayable = false;
+      this.updateCursor();
+    }
+  };
+
+  /** Maintient l'ombre de contact plaquée sur le plateau lorsque la pièce est soulevée ou en arc. */
+  private syncContactShadow(obj: THREE.Object3D): void {
+    const contact = obj.userData.contactShadow as THREE.Object3D | undefined;
+    if (!contact) return;
+    const lift = Math.max(0, obj.position.y - this.surfaceY);
+    contact.position.y = 0.002 - lift;
+    const spread = 1 + lift * 0.45;
+    contact.scale.set(spread, spread, 1);
+  }
 
   // ---------- boucle ----------
   private resize(): void {
@@ -525,11 +787,27 @@ export class ChessScene3D {
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now();
     this.customBoard?.update?.(now * 0.001);
+    if (this.dragging?.origin.moved) {
+      const { obj, targetPos } = this.dragging;
+      obj.position.x = targetPos.x;
+      obj.position.z = targetPos.z;
+      obj.position.y += (targetPos.y - obj.position.y) * 0.35;
+      this.syncContactShadow(obj);
+    }
+    if (this.lastDragDrop && now - this.lastDragDrop.t0 > 180) {
+      const pending = this.lastDragDrop;
+      this.lastDragDrop = null;
+      const obj = this.pieces.get(pending.from);
+      if (obj) this.snapBackPiece(pending.from, obj);
+    }
     this.tweens = this.tweens.filter((t) => {
       const k = Math.min(1, (now - t.t0) / t.dur);
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       t.obj.position.lerpVectors(t.from, t.to, e);
-      t.obj.position.y = this.surfaceY + Math.sin(Math.PI * e) * 0.35;
+      if (t.arcHeight > 0) {
+        t.obj.position.y += Math.sin(Math.PI * e) * t.arcHeight;
+      }
+      this.syncContactShadow(t.obj);
       return k < 1;
     });
     this.controls.update();
@@ -563,6 +841,9 @@ export class ChessScene3D {
     el.removeEventListener('pointerdown', this.onDown);
     el.removeEventListener('pointermove', this.onMoveEvt);
     el.removeEventListener('pointerup', this.onUp);
+    el.removeEventListener('pointercancel', this.onCancel);
+    el.removeEventListener('lostpointercapture', this.onCancel);
+    el.removeEventListener('pointerleave', this.onLeave);
     this.controls.dispose();
     if (this.customBoard) {
       this.customBoard.dispose();

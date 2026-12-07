@@ -54,6 +54,8 @@ export interface GameFilter {
   maxYear?: number;
   minElo?: number;
   minPlies?: number;
+  /** Ne retenir que les parties se terminant par un échec et mat. */
+  endsInMate?: boolean;
   /** Page 1-based. */
   page?: number;
   pageSize?: number;
@@ -68,6 +70,31 @@ export interface GamePage {
   hasMore: boolean;
   scannedCount?: number;
   truncated?: boolean;
+}
+
+export interface PlayerIndexEntry {
+  name: string;
+  /** Nombre de parties si connu directement sans scan complet (ex. PGN). */
+  games?: number;
+}
+
+export interface PlayerIndexQuery {
+  /** Recherche par sous-chaîne (insensible à la casse). */
+  q?: string;
+  /** Filtre par initiale (ex. "A".."Z"). */
+  prefix?: string;
+  /** Page 1-based. */
+  page?: number;
+  pageSize?: number;
+}
+
+export interface PlayerIndexPage {
+  items: PlayerIndexEntry[];
+  page: number;
+  pageSize: number;
+  totalMatches: number;
+  totalPlayers: number;
+  hasMore: boolean;
 }
 
 /**

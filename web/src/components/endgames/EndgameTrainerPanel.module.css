@@ -189,8 +189,8 @@
   margin-top: 8px;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid var(--accent);
-  background: rgba(201, 162, 74, 0.08);
+  border: 1px solid var(--border-accent);
+  background: var(--accent-tint);
   display: flex;
   flex-direction: column;
   gap: 6px;

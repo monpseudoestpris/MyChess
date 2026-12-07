@@ -1,1 +1,150 @@
-/* Les tokens de design (couleurs, rayons, polices) sont définis en tête de layout.css (:root). */
+/* =========================================================================
+   MyChess — Grand Cercle Contemporain
+   Typographies locales embarquées & tokens de design Obsidienne / Champagne
+   ========================================================================= */
+
+@font-face {
+  font-family: 'Noto Serif Display';
+  src: url('/fonts/NotoSerifDisplay-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Serif Display';
+  src: url('/fonts/NotoSerifDisplay-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Serif Display';
+  src: url('/fonts/NotoSerifDisplay-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Serif Display';
+  src: url('/fonts/NotoSerifDisplay-Italic.ttf') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans';
+  src: url('/fonts/NotoSans-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  src: url('/fonts/NotoSans-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  src: url('/fonts/NotoSans-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  src: url('/fonts/NotoSans-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans Mono';
+  src: url('/fonts/NotoSansMono-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans Mono';
+  src: url('/fonts/NotoSansMono-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans Mono';
+  src: url('/fonts/NotoSansMono-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces Obsidienne & Velours minéral */
+  --bg: #090a0d;
+  --rail: #0d0f14;
+  --surface: #12151c;
+  --surface-2: #181c25;
+  --raised: #202531;
+  --well: #0a0c10;
+
+  /* Filets & Bordures */
+  --border: #232834;
+  --border-strong: #323949;
+  --border-accent: rgba(207, 168, 97, 0.36);
+
+  /* Textes */
+  --text: #f2ede4;
+  --text-secondary: #c5bfb4;
+  --muted: #989287;
+
+  /* Or Champagne brossé */
+  --accent: #cfa861;
+  --accent-hi: #e5c481;
+  --accent-ink: #141008;
+  --accent-tint: rgba(207, 168, 97, 0.12);
+  --accent-tint-hi: rgba(207, 168, 97, 0.22);
+
+  /* États */
+  --ok: #6fd18e;
+  --ok-tint: rgba(111, 209, 142, 0.12);
+  --warn: #e8b85a;
+  --warn-tint: rgba(232, 184, 90, 0.12);
+  --err: #e7786a;
+  --err-tint: rgba(231, 120, 106, 0.12);
+
+  /* Ligues */
+  --league-cafe: #b58c63;
+  --league-club: #7ca6b8;
+  --league-tournoi: #8ab88b;
+  --league-maitre: #b88fd4;
+  --league-elite: #e5c481;
+
+  /* Rayons & Élévations */
+  --radius-sm: 7px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --shadow-soft: 0 18px 36px -18px rgba(0, 0, 0, 0.85);
+  --shadow-modal: 0 36px 80px -24px rgba(0, 0, 0, 0.94);
+
+  /* Z-index centralisés */
+  --z-dropdown: 15;
+  --z-sticky: 18;
+  --z-modal-backdrop: 30;
+  --z-modal: 35;
+  --z-toast: 40;
+
+  /* Mouvement */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Polices */
+  --display: 'Noto Serif Display', 'Palatino Linotype', Georgia, serif;
+  --font: 'Noto Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --mono: 'Noto Sans Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+}

@@ -4,7 +4,7 @@ import { api, type InspectResult } from '../../services/apiClient';
 import { PathPickerInput } from '../ui/FilePickerModal';
 import { Icon } from '../ui/Icon';
 
-interface Props { engines: EngineConfig[]; onChanged: () => void; onClose: () => void }
+interface Props { engines: EngineConfig[]; onChanged: () => void | Promise<void>; onClose: () => void }
 
 const DIALECTS: Array<[EngineDialect, string]> = [
   ['rodent4', 'Rodent IV'],
@@ -30,6 +30,7 @@ export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [inspect, setInspect] = useState<{ id: string; res: InspectResult } | null>(null);
   const [draftOpts, setDraftOpts] = useState<Record<string, string>>({});
+  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const add = async () => {
     setBusy(true); setMsg(null);
@@ -47,31 +48,32 @@ export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
   };
 
   const test = async (id: string) => {
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setSaveMsg(null);
     try {
       let res = await api.inspect(id);
       const cfg = engines.find((e) => e.id === id);
       // Le type détecté par `id name` fait foi : on corrige la config (Rodent V → alloptions pour voir tous les paramètres).
       if (cfg && res.dialect !== 'generic-uci' && (res.dialect !== cfg.dialect || (res.dialect === 'rodent5' && !cfg.allOptions))) {
         await api.updateEngine(id, { dialect: res.dialect, allOptions: res.dialect === 'rodent5' });
-        onChanged();
+        await onChanged();
         res = await api.inspect(id);
         setMsg({ ok: true, text: `Type corrigé : ${DIALECT_LABEL[res.dialect]}.` });
       }
       setInspect({ id, res });
-      setDraftOpts(cfg?.options ?? {});
+      setDraftOpts({ ...(cfg?.options ?? {}) });
     }
     catch (e) { setMsg({ ok: false, text: `Échec du test : ${e instanceof Error ? e.message : 'Erreur'}` }); }
     finally { setBusy(false); }
   };
 
   const saveOptions = async (id: string) => {
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setSaveMsg(null);
     try {
-      await api.updateEngine(id, { options: draftOpts });
-      onChanged();
-      setMsg({ ok: true, text: 'Options par défaut enregistrées.' });
-    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }); }
+      const updated = await api.updateEngine(id, { options: draftOpts });
+      setDraftOpts({ ...(updated.options ?? {}) });
+      await onChanged();
+      setSaveMsg({ ok: true, text: 'Options enregistrées ! Elles seront appliquées à chaque démarrage du moteur.' });
+    } catch (e) { setSaveMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }); }
     finally { setBusy(false); }
   };
 
@@ -109,24 +111,39 @@ export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
           <h3>Moteurs configurés</h3>
           {engines.length === 0 && <p className="muted">Aucun moteur. Ajoutez un binaire (Stockfish, Rodent IV/V, UCI) ci-dessus.</p>}
           <ul className="engine-list">
-            {engines.map((e) => (
-              <li key={e.id}>
-                <div><strong>{e.name}</strong> <span className="chip">{DIALECTS.find(([d]) => d === e.dialect)?.[1]}</span><div className="muted mono small">{e.binaryPath}</div></div>
-                <div className="row"><button disabled={busy} onClick={() => test(e.id)}>Tester</button><button onClick={() => remove(e.id)}>Retirer</button></div>
-              </li>
-            ))}
+            {engines.map((e) => {
+              const threads = e.options?.Threads ?? e.options?.threads;
+              const hash = e.options?.Hash ?? e.options?.hash;
+              return (
+                <li key={e.id}>
+                  <div>
+                    <strong>{e.name}</strong>{' '}
+                    <span className="chip">{DIALECTS.find(([d]) => d === e.dialect)?.[1]}</span>
+                    {threads && <span className="chip mono" style={{ marginLeft: 4 }}>{threads} threads</span>}
+                    {hash && <span className="chip mono" style={{ marginLeft: 4 }}>Hash {hash} Mo</span>}
+                    <div className="muted mono small">{e.binaryPath}</div>
+                  </div>
+                  <div className="row"><button disabled={busy} onClick={() => test(e.id)}>Options / Tester</button><button onClick={() => remove(e.id)}>Retirer</button></div>
+                </li>
+              );
+            })}
           </ul>
           {inspect && (
             <InspectView
+              key={inspect.id}
               res={inspect.res}
               draftOpts={draftOpts}
               busy={busy}
-              onOptChange={(k, v) => setDraftOpts((prev) => {
-                const next = { ...prev };
-                if (v === '') delete next[k];
-                else next[k] = v;
-                return next;
-              })}
+              saveMsg={saveMsg}
+              onOptChange={(k, v) => {
+                setSaveMsg(null);
+                setDraftOpts((prev) => {
+                  const next = { ...prev };
+                  if (v === '') delete next[k];
+                  else next[k] = v;
+                  return next;
+                });
+              }}
               onSave={() => saveOptions(inspect.id)}
             />
           )}
@@ -141,11 +158,12 @@ const COMMON_OPTIONS = new Set([
 ]);
 
 function InspectView({
-  res, draftOpts, busy, onOptChange, onSave,
+  res, draftOpts, busy, saveMsg, onOptChange, onSave,
 }: {
   res: InspectResult;
   draftOpts: Record<string, string>;
   busy: boolean;
+  saveMsg: { ok: boolean; text: string } | null;
   onOptChange: (name: string, value: string) => void;
   onSave: () => void;
 }) {
@@ -155,7 +173,7 @@ function InspectView({
     <div className="inspect">
       <p className="note ok"><Icon name="check" size={14} /> {res.identity.name ?? 'Moteur'} — {opts.length} options UCI exposées (type détecté : {res.dialect}).</p>
       {configurable.length > 0 && (
-        <details open={res.dialect === 'stockfish'}>
+        <details open>
           <summary>Options par défaut ({configurable.length})</summary>
           <div className="form-grid" style={{ marginTop: 8 }}>
             {configurable.map((o) => {
@@ -198,11 +216,22 @@ function InspectView({
           <div className="row" style={{ marginTop: 8 }}>
             <button className="primary" disabled={busy} onClick={onSave}>Enregistrer les options</button>
           </div>
+          {saveMsg && <p className={saveMsg.ok ? 'note ok' : 'note err'} role="status" style={{ marginTop: 8 }}>{saveMsg.text}</p>}
         </details>
       )}
       <details><summary>Voir toutes les options ({opts.length})</summary>
         <table className="mono small"><tbody>
-          {opts.map((o) => <tr key={o.name}><td>{o.name}</td><td>{o.type}</td><td>{o.default ?? ''}</td><td>{o.min !== undefined ? `${o.min}…${o.max}` : ''}</td></tr>)}
+          {opts.map((o) => {
+            const saved = draftOpts[o.name];
+            return (
+              <tr key={o.name}>
+                <td>{o.name}</td>
+                <td>{o.type}</td>
+                <td>{saved ? <><strong>{saved}</strong> <span className="muted">(défaut {o.default ?? ''})</span></> : (o.default ?? '')}</td>
+                <td>{o.min !== undefined ? `${o.min}…${o.max}` : ''}</td>
+              </tr>
+            );
+          })}
         </tbody></table>
       </details>
     </div>

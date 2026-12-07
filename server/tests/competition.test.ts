@@ -55,6 +55,36 @@ describe('competition domain & Elo', () => {
     expect(opp.elo).toBeGreaterThan(1350);
     expect(opp.playerColor).toBe('w');
   });
+
+  it('proposeOpponent privilégie les personnalités officielles et fixe leur Elo exact', () => {
+    const fakeMeta = {
+      id: 'r4-07-bernard-meunier',
+      fileName: 'r4-07-bernard-meunier.txt',
+      dialect: 'rodent4' as const,
+      name: 'Bernard Meunier',
+      epithet: 'Le Bâtisseur de Pions',
+      originLabel: 'Dijon, 61 ans',
+      elo: 1230,
+      league: 'club' as const,
+      temperament: 'Méthodique et têtu',
+      temperamentTag: 'positionnel' as const,
+      portraitUrl: '/portraits/rodent4/r4-07-bernard-meunier.webp',
+      quote: '« Chaque pion avancé ne recule jamais. »',
+      bio: 'Bio.',
+      weakness: 'Faiblesse.',
+      favoriteOpenings: ['Colle', 'Slave'] as [string, string],
+      metrics: { attack: 35, solidity: 80, complexity: 44, audacity: 28 },
+    };
+    const opp = proposeOpponent(
+      [{ id: 'e1', name: 'Rodent', binaryPath: '/bin/true', args: [], dialect: 'rodent4' }],
+      () => [{ fileName: fakeMeta.fileName, origin: 'app', official: true, meta: fakeMeta }],
+      1200,
+      () => 0.1,
+    );
+    expect(opp.elo).toBe(1230);
+    expect(opp.displayName).toBe('Bernard Meunier');
+    expect(opp.personalityMeta?.id).toBe(fakeMeta.id);
+  });
 });
 
 describe('ProfileStore & API compétition', () => {
@@ -117,8 +147,82 @@ describe('ProfileStore & API compétition', () => {
         .then((r) => r.json() as Promise<{ found: boolean; engine?: { name: string } }>);
       expect(sf.found).toBe(true);
       expect(sf.engine?.name).toBe('Stockfish 17');
+
+      const duelRes = await fetch(`${base}/profile/duel`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ personalityId: 'r4-01-marcel-lombard', outcome: 'win' }),
+      });
+      expect(duelRes.status).toBe(200);
+      const duelProf = await duelRes.json() as { duels?: Record<string, { wins: number }> };
+      expect(duelProf.duels?.['r4-01-marcel-lombard']?.wins).toBe(1);
+
+      const enriched = await fetch(`${base}/competition/result`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          opponentName: 'Beth Harmon (12 ans)',
+          opponentElo: 1480,
+          engineId: opp.engineId,
+          personality: 'r4-31-beth-harmon-12-ans.txt',
+          playerColor: 'w',
+          result: '1-0',
+          outcome: 'win',
+          mode: 'standard',
+          movesCount: 24,
+          openingName: 'Gambit de la Dame',
+          pgn: '1. d4 d5 2. c4 e6 1-0',
+        }),
+      });
+      expect(enriched.status).toBe(200);
+      const enrichedJson = await enriched.json() as {
+        record: { mode?: string; movesCount?: number; openingName?: string; pgn?: string };
+      };
+      expect(enrichedJson.record.mode).toBe('standard');
+      expect(enrichedJson.record.movesCount).toBe(24);
+      expect(enrichedJson.record.openingName).toBe('Gambit de la Dame');
+      expect(enrichedJson.record.pgn).toContain('1. d4 d5');
+
+      const badMode = await fetch(`${base}/competition/result`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          opponentName: 'X', opponentElo: 1200, engineId: opp.engineId,
+          playerColor: 'w', result: '1-0', outcome: 'win', mode: 'invalide',
+        }),
+      });
+      expect(badMode.status).toBe(400);
+
+      const tooBigPgn = await fetch(`${base}/competition/result`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          opponentName: 'X', opponentElo: 1200, engineId: opp.engineId,
+          playerColor: 'w', result: '1-0', outcome: 'win', pgn: 'x'.repeat(17_000),
+        }),
+      });
+      expect(tooBigPgn.status).toBe(400);
     } finally {
       srv.close();
     }
+  });
+
+  it('conserve jusqu’à 200 parties dans l’historique du profil', () => {
+    const dir = mkTmp();
+    const store = new ProfileStore(path.join(dir, 'hist.json'));
+    for (let i = 0; i < 205; i++) {
+      store.recordMatch({
+        opponentName: `Bot-${i}`,
+        opponentElo: 1300,
+        engineId: 'e1',
+        playerColor: i % 2 === 0 ? 'w' : 'b',
+        result: '1/2-1/2',
+        outcome: 'draw',
+        mode: 'standard',
+      });
+    }
+    expect(store.get().history).toHaveLength(200);
+    expect(store.get().history[0]?.opponentName).toBe('Bot-204');
+    expect(store.get().gamesPlayed).toBe(205);
   });
 });

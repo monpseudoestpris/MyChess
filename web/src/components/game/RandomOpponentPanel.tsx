@@ -1,152 +1,189 @@
-import { useEffect, useState } from 'react';
-import type { EngineConfig, OpeningBooksConfig } from '@rcg/shared';
-import { api } from '../../services/apiClient';
-import type { Phase, RandomSetup } from '../../state/useChessApp';
+import { useState } from 'react';
+import {
+  PERSONALITY_LEAGUES,
+  type EngineConfig,
+  type OfficialPersonalityMeta,
+  type OpeningBookInfo,
+  type PersonalityLeague,
+} from '@rcg/shared';
+import type { GameSettings, Phase, SideConfig } from '../../state/useChessApp';
 import { Icon } from '../ui/Icon';
-import { ARCHETYPES, type ArchetypeId } from '../../domain/randomArchetypes';
+import { dialectLabel, getLeagueInfo } from '../personality/PersonalityBadges';
 
 interface Props {
   engines: EngineConfig[];
-  booksConfig: OpeningBooksConfig;
-  random: RandomSetup;
-  onRandom: (r: RandomSetup) => void;
+  officialPersonalities: OfficialPersonalityMeta[];
+  books: readonly OpeningBookInfo[];
+  settings: GameSettings;
   phase: Phase;
-  onDraw: () => void;
-  onStart: () => void;
-  onOpenBooks: () => void;
+  onStart: (overrideSettings: GameSettings, preferredOrientation: 'w' | 'b') => void;
+  onInspectMeta: (meta: OfficialPersonalityMeta) => void;
+  onOpenEngines: () => void;
 }
 
-const NAME_RE = /^[\w-]{1,48}$/;
+export function RandomOpponentPanel({
+  engines,
+  officialPersonalities,
+  books,
+  settings,
+  phase,
+  onStart,
+  onInspectMeta,
+  onOpenEngines,
+}: Props) {
+  const [league, setLeague] = useState<'all' | PersonalityLeague>('all');
+  const [side, setSide] = useState<'w' | 'b' | 'r'>('r');
+  const [drawn, setDrawn] = useState<{ meta: OfficialPersonalityMeta; engineId: string; humanColor: 'w' | 'b' } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
-function StyleReveal({ style }: { style: { aggressivity: number; solidity: number; activity: number } }) {
-  const rows: Array<[string, number]> = [['Agressivité', style.aggressivity], ['Solidité', style.solidity], ['Activité', style.activity]];
-  return (
-    <div className="profile" aria-label="Style révélé">
-      {rows.map(([label, v]) => (
-        <div key={label} className="bar-row">
-          <span className="small">{label}</span>
-          <div className="bar" title={`${v} %`}><div style={{ width: `${Math.min(100, (v / 400) * 100)}%` }} /></div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function RandomOpponentPanel({ engines, booksConfig, random, onRandom, phase, onDraw, onStart, onOpenBooks }: Props) {
-  const { opp } = random;
-  const engineName = engines.find((e) => e.id === opp?.engineId)?.name ?? '';
   const inGame = phase === 'running' || phase === 'paused' || phase === 'starting';
-  const finished = !!opp && random.played && !inGame;
-  const [file, setFile] = useState('');
-  const [target, setTarget] = useState<'app' | 'engine'>('app');
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const slug = file || opp?.slug || '';
+  const revealed = Boolean(drawn) && phase === 'over';
 
-  // Réinitialise le nom saisi et le message dès qu'on tire un nouvel adversaire (évite d'écraser le précédent).
-  useEffect(() => { setFile(''); setMsg(null); }, [opp?.seed]);
+  const startMystery = (reuse?: { meta: OfficialPersonalityMeta; engineId: string }) => {
+    setErr(null);
+    const availableDialects = new Set(engines.map((e) => e.dialect));
+    const pool = officialPersonalities.filter(
+      (p) => availableDialects.has(p.dialect) && (league === 'all' || p.league === league),
+    );
+    if (!reuse && pool.length === 0) {
+      setErr('Configurez au moins un moteur Rodent IV ou Rodent V pour affronter un Adversaire Mystère.');
+      return;
+    }
+    const chosen = reuse ?? (() => {
+      const meta = pool[Math.floor(Math.random() * pool.length)]!;
+      const matching = engines.filter((e) => e.dialect === meta.dialect);
+      const eng = matching[Math.floor(Math.random() * matching.length)]!;
+      return { meta, engineId: eng.id };
+    })();
 
-  const save = async () => {
-    if (!opp) return;
-    setMsg(null);
-    const cfg = engines.find((e) => e.id === opp.engineId);
-    try {
-      const existing = await api.listPersonalities(opp.engineId);
-      const fileName = `${slug}.txt`;
-      if (existing.some((f) => f.fileName === fileName && f.origin === target)) {
-        if (!window.confirm(`Un fichier « ${fileName} » existe déjà (${target === 'app' ? 'application' : 'moteur'}). Le remplacer ?`)) return;
-      }
-      await api.savePersonality(opp.engineId, fileName, opp.text, target, target === 'engine' && cfg?.dialect === 'rodent4');
-      setMsg({ ok: true, text: `Enregistrée : ${fileName} — disponible dans l'atelier Personnalités.` });
-    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }); }
+    const humanColor: 'w' | 'b' = side === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : side;
+    const bookPath = books.length > 0 ? books[Math.floor(Math.random() * books.length)]?.path : undefined;
+    const engineSide: SideConfig = {
+      kind: 'engine',
+      engineId: chosen.engineId,
+      personality: chosen.meta.fileName,
+      personalityMeta: chosen.meta,
+      mysteryHidden: true,
+      displayName: chosen.meta.name,
+      elo: chosen.meta.elo,
+      ...(bookPath ? { bookPath } : {}),
+    };
+    setDrawn({ meta: chosen.meta, engineId: chosen.engineId, humanColor });
+    onStart(
+      {
+        ...settings,
+        white: humanColor === 'w' ? { kind: 'human' } : engineSide,
+        black: humanColor === 'w' ? engineSide : { kind: 'human' },
+      },
+      humanColor,
+    );
   };
 
   return (
-    <div className="random-panel">
-      <div className="row wrap between">
-        <span className="muted small">Je joue</span>
-        <div className="seg" role="group" aria-label="Mon camp">
-          {([['w', 'Blancs'], ['b', 'Noirs'], ['r', 'Au hasard']] as const).map(([v, l]) => (
-            <button key={v} className={random.side === v ? 'on' : ''} aria-pressed={random.side === v} disabled={inGame} onClick={() => onRandom({ ...random, side: v })}>{l}</button>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="row between wrap">
+        <span className="muted small">Je joue les</span>
+        <div className="seg" role="group" aria-label="Camp Mystère">
+          {([['w', 'Blancs'], ['r', 'Hasard'], ['b', 'Noirs']] as const).map(([v, l]) => (
+            <button
+              key={v}
+              type="button"
+              className={side === v ? 'on' : ''}
+              aria-pressed={side === v}
+              disabled={inGame}
+              onClick={() => setSide(v)}
+            >
+              {l}
+            </button>
           ))}
         </div>
       </div>
-      <div className="row wrap between">
-        <label className="muted small" htmlFor="rnd-style">Style de l'adversaire</label>
-        <select id="rnd-style" value={random.archetype} disabled={inGame}
-          onChange={(e) => onRandom({ ...random, archetype: e.target.value as ArchetypeId | 'any' })}>
-          <option value="any">Au hasard</option>
-          {ARCHETYPES.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+
+      <label className="field-inline" style={{ width: '100%' }}>
+        <span>Ligue</span>
+        <select
+          style={{ flex: 1, maxWidth: 'none' }}
+          value={league}
+          disabled={inGame}
+          onChange={(e) => setLeague(e.target.value as 'all' | PersonalityLeague)}
+        >
+          <option value="all">Toutes les ligues (60 joueurs)</option>
+          {PERSONALITY_LEAGUES.map((l) => (
+            <option key={l.id} value={l.id}>{l.label} ({l.rangeLabel})</option>
+          ))}
         </select>
-      </div>
-      <div className="slider-row">
-        <label htmlFor="rnd-elo">Force de l'adversaire <span className="muted small">UCI_Elo</span></label>
-        <div className="ctl">
-          <input id="rnd-elo" type="range" min={800} max={2800} step={50} value={random.elo} disabled={inGame}
-            onChange={(e) => onRandom({ ...random, elo: Number(e.target.value) })} />
-          <input className="mono num" type="number" min={800} max={2800} step={50} value={random.elo} disabled={inGame} aria-label="Elo"
-            onChange={(e) => onRandom({ ...random, elo: Math.min(2800, Math.max(800, Number(e.target.value) || 800)) })} />
-        </div>
-      </div>
+      </label>
 
-      <div className="row wrap between">
-        <span className="muted small">Livres d'ouvertures</span>
-        <div className="row">
-          <span className="chip mono" title={booksConfig.dir ?? undefined}>
-            {!booksConfig.dir
-              ? 'Non configuré'
-              : booksConfig.error
-                ? 'Dossier invalide'
-                : `${booksConfig.books.length} livre${booksConfig.books.length > 1 ? 's' : ''}`}
-          </span>
-          <button type="button" onClick={onOpenBooks} disabled={inGame}>
-            <Icon name="book" size={14} />Configurer
-          </button>
+      {err && (
+        <div className="banner err" role="alert">
+          <span>{err}</span>
+          <button type="button" className="link" onClick={onOpenEngines}>Moteurs</button>
         </div>
-      </div>
+      )}
 
-      {!opp ? (
-        <button className="primary" onClick={onDraw}><Icon name="plus" size={16} />Tirer un adversaire</button>
-      ) : (
-        <div className="opp-card" aria-live="polite">
-          <div className="opp-name">{opp.name}</div>
-          <div className="row wrap">
-            <span className="chip">{engineName || (opp.dialect === 'rodent5' ? 'Rodent V' : 'Rodent IV')}</span>
-            <span className="muted small">{random.elo} Elo</span>
-            {opp.book && <span className="chip">Livre aléatoire</span>}
+      {drawn && !revealed && (
+        <div className="profile">
+          <div className="row between">
+            <strong>Adversaire Mystère</strong>
+            <span className="chip">{getLeagueInfo(drawn.meta.league).shortLabel}</span>
           </div>
-          {!finished && <p className="muted small">Son style{opp.book ? ' et son livre' : ''} restent secrets jusqu'à la fin de la partie.</p>}
+          <p className="muted small" style={{ marginTop: 4 }}>
+            Son visage, son nom, son Elo et son style restent secrets jusqu’à la fin de la partie.
+          </p>
+        </div>
+      )}
+
+      {revealed && drawn && (
+        <div className="profile" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="row" style={{ gap: 12 }}>
+            <img
+              src={drawn.meta.portraitUrl}
+              alt={drawn.meta.name}
+              style={{
+                width: 58,
+                height: 72,
+                objectFit: 'cover',
+                objectPosition: 'center 18%',
+                borderRadius: 8,
+                border: '1px solid var(--border-accent)',
+                flexShrink: 0,
+              }}
+            />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ font: '600 18px/1.15 var(--display)', color: 'var(--accent-hi)' }}>
+                {drawn.meta.name}
+              </div>
+              <div className="small muted">{drawn.meta.epithet} · {drawn.meta.originLabel}</div>
+              <div className="row wrap" style={{ marginTop: 4 }}>
+                <span className="chip mono">{drawn.meta.elo} Elo</span>
+                <span className="chip">{dialectLabel(drawn.meta.dialect)}</span>
+                <span className="chip">{drawn.meta.temperament}</span>
+              </div>
+            </div>
+          </div>
+          <p className="small" style={{ color: 'var(--text-secondary)' }}>{drawn.meta.bio}</p>
           <div className="row wrap">
-            <button className="primary" onClick={onStart} disabled={inGame}><Icon name="play" size={16} />{random.played ? 'Rejouer contre lui' : 'Jouer contre lui'}</button>
-            <button onClick={onDraw} disabled={inGame}><Icon name="reset" size={16} />Autre adversaire</button>
+            <button type="button" onClick={() => onInspectMeta(drawn.meta)}>
+              <Icon name="info" size={14} />
+              Sa fiche complète
+            </button>
+            <button type="button" onClick={() => startMystery({ meta: drawn.meta, engineId: drawn.engineId })}>
+              <Icon name="reset" size={14} />
+              Rejouer contre lui
+            </button>
           </div>
         </div>
       )}
 
-      {finished && opp && (
-        <div className="opp-reveal">
-          <h3>Son style : {opp.archetype.label}</h3>
-          <p className="muted small">{opp.archetype.blurb}</p>
-          {opp.book && (
-            <p className="small" style={{ margin: 0 }}>
-              <span className="muted">Livre d'ouvertures : </span>
-              <strong className="mono">{opp.book.label}</strong>{' '}
-              <span className="muted mono small">({opp.book.fileName})</span>
-            </p>
-          )}
-          <StyleReveal style={opp.style} />
-          <h3>Garder cette personnalité ?</h3>
-          <div className="row wrap">
-            <input value={slug} onChange={(e) => setFile(e.target.value)} aria-label="Nom du fichier" spellCheck={false} />
-            <select value={target} onChange={(e) => setTarget(e.target.value as 'app' | 'engine')} aria-label="Destination">
-              <option value="app">Dossier de l'application</option>
-              <option value="engine">Dossier du moteur</option>
-            </select>
-            <button className="primary" disabled={!NAME_RE.test(slug)} onClick={save}><Icon name="save" size={16} />Enregistrer</button>
-          </div>
-          {!NAME_RE.test(slug) && <p className="note err">Lettres, chiffres, « - » et « _ » uniquement.</p>}
-          {msg && <p className={msg.ok ? 'note ok' : 'note err'} role="status">{msg.text}</p>}
-        </div>
-      )}
+      <button
+        type="button"
+        className="primary"
+        disabled={inGame}
+        onClick={() => startMystery()}
+      >
+        <Icon name="sparkles" size={16} />
+        {drawn ? 'Tirer un autre Adversaire Mystère' : 'Affronter un Adversaire Mystère'}
+      </button>
     </div>
   );
 }

@@ -1,0 +1,120 @@
+.panelStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.movesSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.movesLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.movesPills {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr) minmax(66px, auto);
+  gap: 6px;
+  align-items: stretch;
+}
+
+.movePill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.moreSelect {
+  min-height: 34px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.statusCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-elevated, var(--surface-2));
+  border: 1px solid var(--border);
+}
+
+.statusCardSolved {
+  border-color: var(--border-accent);
+  background: var(--accent-tint);
+}
+
+.statusHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.statusTitle {
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.gameMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+.statsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+  padding: 8px 6px;
+  border-radius: 8px;
+  background: var(--bg-elevated, var(--surface-2));
+  border: 1px solid var(--border);
+}
+
+.statCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.statValue {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.98rem;
+}
+
+.filtersGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.filtersRow {
+  display: flex;
+  gap: 6px;
+}
+
+.filtersRow > * {
+  flex: 1;
+  min-width: 0;
+}

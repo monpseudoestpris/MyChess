@@ -220,6 +220,66 @@ const minionsPop: PieceStyleDefinition = {
   },
 };
 
+const greekBasalt: PieceStyleDefinition = {
+  id: 'greek-basalt',
+  name: 'Marbre & Basalte Grec',
+  description: 'Marbre pentélique mat et pierre de basalte sculptée (style antique).',
+  palette2d: {
+    whiteGradient: ['#f5f1e8', '#ded7c8', '#a89f8d'],
+    blackGradient: ['#686560', '#3f3d3a', '#1e1d1b'],
+    whiteStroke: '#3b3730',
+    blackStroke: '#0e0d0c',
+    whiteAccent: '#3b3730',
+    blackAccent: '#cbc5b8',
+    strokeWidth: 0.015,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'marble', base: '#e5dfd3', accent: '#c3baaa', roughness: 0.52, metalness: 0.04 },
+    blackPieceMaterial: { kind: 'slate', base: '#4a4845', accent: '#2c2a28', roughness: 0.72, metalness: 0.06 },
+  },
+};
+
+const bloodBowlWaaagh: PieceStyleDefinition = {
+  id: 'bloodbowl-waaagh',
+  name: 'Os d’Ogre & Vert Orque',
+  description: 'Os patiné & bronze contre vert de guerre peau-verte (style Blood Bowl).',
+  palette2d: {
+    whiteGradient: ['#f4ebd4', '#d8c59e', '#9c8356'],
+    blackGradient: ['#587a4e', '#2f4b2c', '#142413'],
+    whiteStroke: '#4a3a1e',
+    blackStroke: '#0b140a',
+    whiteAccent: '#4a3a1e',
+    blackAccent: '#c9d9b8',
+    strokeWidth: 0.016,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'marble', base: '#dfd0b0', accent: '#b39a6e', roughness: 0.46, metalness: 0.14 },
+    blackPieceMaterial: { kind: 'slate', base: '#2f4d2c', accent: '#182916', roughness: 0.56, metalness: 0.18 },
+  },
+};
+
+const elvishMetal: PieceStyleDefinition = {
+  id: 'elvish-metal',
+  name: 'Argent & Bronze Forgé',
+  description: 'Acier argenté patiné contre bronze cuivré antique (style filigrane elfique).',
+  palette2d: {
+    whiteGradient: ['#f4f7fa', '#c8cfd6', '#7b838c'],
+    blackGradient: ['#d49a62', '#8f5528', '#3d1e0a'],
+    whiteStroke: '#2d3238',
+    blackStroke: '#1f0e04',
+    whiteAccent: '#2d3238',
+    blackAccent: '#f0c89a',
+    strokeWidth: 0.015,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'metal', base: '#d2d7dd', accent: '#838b95', roughness: 0.28, metalness: 0.88 },
+    blackPieceMaterial: { kind: 'metal', base: '#a66838', accent: '#522c12', roughness: 0.30, metalness: 0.85 },
+  },
+};
+
 const registry = new Map<string, PieceStyleDefinition>();
 
 export const DEFAULT_PIECE_STYLE_ID = 'classic-ivory';
@@ -249,4 +309,7 @@ export function getPieceStyle(id?: string): PieceStyleDefinition {
   emeraldAmethyst,
   amberOnyx,
   minionsPop,
+  greekBasalt,
+  bloodBowlWaaagh,
+  elvishMetal,
 ].forEach(registerPieceStyle);

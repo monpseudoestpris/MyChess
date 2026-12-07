@@ -1,6 +1,7 @@
 import type {
   ClientMessage, CompetitionMatchRecord, CompetitionOpponent, EloUpdateResult,
-  EngineConfig, LichessPuzzle, OpeningBooksConfig, PersonalityCatalogItem, PersonalityFileInfo, PlayerProfile,
+  EngineConfig, GameDatabaseStatusResponse, GameFilter, GamePage, GameSummary, LichessPuzzle, LoadedGame,
+  OfficialPersonalityMeta, OpeningBooksConfig, PersonalityCatalogItem, PersonalityFileInfo, PlayerIndexPage, PlayerIndexQuery, PlayerProfile,
   PuzzleFilter, PuzzleProgress, PuzzleResultInput, PuzzleResultResponse, PuzzleStatusResponse,
   ServerMessage, UciIdentity, UciOption,
 } from '@rcg/shared';
@@ -35,6 +36,8 @@ export const api = {
     req<EngineConfig>('PATCH', `/engines/${id}`, patch),
   inspect: (id: string) => req<InspectResult>('POST', `/engines/${id}/inspect`, {}),
   catalog: (dialect: string) => req<PersonalityCatalogItem[]>('GET', `/catalog/${dialect}`),
+  listOfficialPersonalities: (dialect?: 'rodent4' | 'rodent5') =>
+    req<OfficialPersonalityMeta[]>('GET', `/personalities/official${dialect ? `?dialect=${dialect}` : ''}`),
   listPersonalities: (id: string) => req<PersonalityFileInfo[]>('GET', `/engines/${id}/personalities`),
   readPersonality: (id: string, file: string) =>
     req<{ content: string }>('GET', `/engines/${id}/personalities/${encodeURIComponent(file)}`).then((r) => r.content),
@@ -56,7 +59,13 @@ export const api = {
     playerColor: 'w' | 'b';
     result: '1-0' | '0-1' | '1/2-1/2';
     outcome: 'win' | 'draw' | 'loss';
+    mode?: 'standard' | 'mystery' | 'competition';
+    movesCount?: number;
+    openingName?: string;
+    pgn?: string;
   }) => req<{ profile: PlayerProfile; update: EloUpdateResult; record: CompetitionMatchRecord }>('POST', '/competition/result', body),
+  recordPersonalityDuel: (personalityId: string, outcome: 'win' | 'draw' | 'loss') =>
+    req<PlayerProfile>('POST', '/profile/duel', { personalityId, outcome }),
   getPuzzleStatus: () => req<PuzzleStatusResponse>('GET', '/puzzles/status'),
   loadPuzzleFile: (filePath: string) => req<PuzzleStatusResponse>('POST', '/puzzles/load', { filePath }),
   nextPuzzle: (filter: PuzzleFilter) => req<{ puzzle: LichessPuzzle }>('POST', '/puzzles/next', filter),
@@ -65,6 +74,38 @@ export const api = {
     req<PuzzleProgress>('PUT', '/puzzles/progress', patch),
   getOpeningBooks: () => req<OpeningBooksConfig>('GET', '/books'),
   setOpeningBooksDir: (dir: string | null) => req<OpeningBooksConfig>('PUT', '/books', { dir }),
+  getDatabaseStatus: () => req<GameDatabaseStatusResponse>('GET', '/databases/status'),
+  openDatabase: (filePath: string) => req<GameDatabaseStatusResponse>('POST', '/databases/open', { filePath }),
+  listDatabaseGames: (filter: GameFilter) => {
+    const qs = new URLSearchParams();
+    if (filter.player) qs.set('player', filter.player);
+    if (filter.white) qs.set('white', filter.white);
+    if (filter.black) qs.set('black', filter.black);
+    if (filter.event) qs.set('event', filter.event);
+    if (filter.eco) qs.set('eco', filter.eco);
+    if (filter.result) qs.set('result', filter.result);
+    if (filter.minYear !== undefined) qs.set('minYear', String(filter.minYear));
+    if (filter.maxYear !== undefined) qs.set('maxYear', String(filter.maxYear));
+    if (filter.minElo !== undefined) qs.set('minElo', String(filter.minElo));
+    if (filter.minPlies !== undefined) qs.set('minPlies', String(filter.minPlies));
+    if (filter.endsInMate) qs.set('endsInMate', 'true');
+    if (filter.page !== undefined) qs.set('page', String(filter.page));
+    if (filter.pageSize !== undefined) qs.set('pageSize', String(filter.pageSize));
+    const suffix = qs.toString();
+    return req<GamePage>('GET', `/databases/games${suffix ? `?${suffix}` : ''}`);
+  },
+  getDatabaseGame: (index: number) => req<LoadedGame>('GET', `/databases/games/${index}`),
+  listDatabasePlayers: (query: PlayerIndexQuery) => {
+    const qs = new URLSearchParams();
+    if (query.q) qs.set('q', query.q);
+    if (query.prefix) qs.set('prefix', query.prefix);
+    if (query.page !== undefined) qs.set('page', String(query.page));
+    if (query.pageSize !== undefined) qs.set('pageSize', String(query.pageSize));
+    const suffix = qs.toString();
+    return req<PlayerIndexPage>('GET', `/databases/players${suffix ? `?${suffix}` : ''}`);
+  },
+  pickRandomDatabaseGame: (filter: GameFilter) =>
+    req<{ summary: GameSummary; game: LoadedGame }>('POST', '/databases/random', filter),
 };
 
 type Listener = (m: ServerMessage) => void;

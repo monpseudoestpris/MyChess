@@ -197,7 +197,7 @@ export function EndgameTrainerPanel(p: Props) {
                   <span className={styles.presetTitle}>{item.name}</span>
                   <span className={styles.presetMeta}>
                     <span>{item.shortLabel}</span>
-                    <span>{rec ? `${rec.solved} ✓` : '—'}</span>
+                    <span>{rec ? <span className="row" style={{ gap: 3 }}>{rec.solved} <Icon name="check" size={12} /></span> : '—'}</span>
                   </span>
                 </button>
               );

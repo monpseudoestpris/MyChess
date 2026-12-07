@@ -1,6 +1,15 @@
 import type { OpeningBookInfo } from './books';
+import type { OfficialPersonalityMeta } from './personality';
 
 export type CompetitionOutcome = 'win' | 'draw' | 'loss';
+export type MatchMode = 'standard' | 'mystery' | 'competition';
+
+export interface PersonalityDuelRecord {
+  wins: number;
+  draws: number;
+  losses: number;
+  lastPlayedIso: string;
+}
 
 export interface CompetitionMatchRecord {
   id: string;
@@ -15,6 +24,10 @@ export interface CompetitionMatchRecord {
   eloBefore: number;
   eloAfter: number;
   eloDelta: number;
+  mode?: MatchMode;
+  movesCount?: number;
+  openingName?: string;
+  pgn?: string;
 }
 
 export interface PlayerProfile {
@@ -26,12 +39,14 @@ export interface PlayerProfile {
   draws: number;
   losses: number;
   history: CompetitionMatchRecord[];
+  duels?: Record<string, PersonalityDuelRecord>;
 }
 
 export interface CompetitionOpponent {
   engineId: string;
   engineName: string;
   personality?: string;
+  personalityMeta?: OfficialPersonalityMeta;
   book?: OpeningBookInfo;
   displayName: string;
   elo: number;
@@ -53,7 +68,7 @@ export interface EloUpdateResult {
 }
 
 export const ELO_MIN = 400;
-export const ELO_MAX = 2800;
+export const ELO_MAX = 2900;
 
 /** Facteur K FIDE standard : 40 pour les 30 premières parties, 20 sous 2400, 10 au-dessus. */
 export function fideKFactor(elo: number, gamesPlayed: number): number {

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
-import { fromFen, fromPgn, toPgn, fenAt, type GameState } from '../../domain/chessGame';
+import type { GameReviewReport } from '@rcg/shared';
+import { fromFen, fromPgn, fenAt, type GameState } from '../../domain/chessGame';
 import { searchOpenings, type OpeningEntry, type OpeningIndex } from '../../domain/openings';
+import { buildPgnFilename, downloadPgnFile, formatAnnotatedPgn, type PgnMetadata } from '../../domain/pgnExport';
 import { Icon } from '../ui/Icon';
 
 interface Props {
@@ -9,18 +11,33 @@ interface Props {
   openingsLoading?: boolean;
   openingsError?: string | null;
   detectedOpening?: OpeningEntry | null;
+  pgnMetadata?: PgnMetadata;
+  reviewReport?: GameReviewReport | null;
   onLoad: (g: GameState) => void;
   onClose: () => void;
 }
 
 export function PgnFenModal({
-  game, openings = null, openingsLoading = false, openingsError = null, detectedOpening = null, onLoad, onClose,
+  game,
+  openings = null,
+  openingsLoading = false,
+  openingsError = null,
+  detectedOpening = null,
+  pgnMetadata,
+  reviewReport = null,
+  onLoad,
+  onClose,
 }: Props) {
+  const effectiveMeta: PgnMetadata = useMemo(() => ({
+    event: 'Partie MyChess',
+    ...(detectedOpening ? { eco: detectedOpening.eco, opening: detectedOpening.name } : {}),
+    ...pgnMetadata,
+  }), [detectedOpening, pgnMetadata]);
+
+  const hasAnnotations = Boolean(reviewReport && reviewReport.moves.length > 0);
+  const [includeReview, setIncludeReview] = useState(hasAnnotations);
   const [tab, setTab] = useState<'pgn' | 'fen' | 'openings'>('pgn');
-  const [pgn, setPgn] = useState(() => toPgn(game, {
-    Event: 'MyChess',
-    ...(detectedOpening ? { ECO: detectedOpening.eco, Opening: detectedOpening.name } : {}),
-  }));
+  const [pgn, setPgn] = useState(() => formatAnnotatedPgn(game, effectiveMeta, hasAnnotations ? reviewReport : null));
   const [fen, setFen] = useState(() => fenAt(game));
   const [query, setQuery] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -28,8 +45,17 @@ export function PgnFenModal({
 
   const matches = useMemo(() => searchOpenings(openings, query, 80), [openings, query]);
 
+  const toggleAnnotations = (checked: boolean) => {
+    setIncludeReview(checked);
+    setErr(null);
+    setPgn(formatAnnotatedPgn(game, effectiveMeta, checked ? reviewReport : null));
+  };
+
   const text = tab === 'pgn' ? pgn : fen;
   const copy = async () => { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1200); };
+  const download = () => {
+    downloadPgnFile(pgn, buildPgnFilename(effectiveMeta));
+  };
   const load = () => {
     const g = tab === 'pgn' ? fromPgn(pgn) : fromFen(fen.trim());
     if (!g) { setErr(tab === 'pgn' ? 'PGN invalide.' : 'FEN invalide.'); return; }
@@ -56,11 +82,25 @@ export function PgnFenModal({
 
         {tab !== 'openings' ? (
           <>
+            {tab === 'pgn' && hasAnnotations && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={includeReview}
+                  onChange={(e) => toggleAnnotations(e.target.checked)}
+                />
+                Inclure les annotations Stockfish (évals, NAGs et meilleures variantes)
+              </label>
+            )}
             <textarea className="mono" rows={tab === 'pgn' ? 12 : 3} value={text} spellCheck={false}
               onChange={(e) => { setErr(null); (tab === 'pgn' ? setPgn : setFen)(e.target.value); }} />
             {err && <p className="note err" role="alert">{err}</p>}
-            <div className="row">
+            <div className="row wrap">
               <button onClick={copy}>{copied ? <><Icon name="check" size={14} /> Copié</> : <><Icon name="copy" size={14} /> Copier</>}</button>
+              {tab === 'pgn' && (
+                <button onClick={download}><Icon name="download" size={14} /> Télécharger .pgn</button>
+              )}
+              <span className="spacer" />
               <button className="primary" onClick={load}>Charger</button>
             </div>
           </>

@@ -1,6 +1,14 @@
 import type { ClientMessage, EngineConfig, EngineRole, ServerMessage } from '@rcg/shared';
 import { parsePersonality } from '@rcg/shared';
+import { getOfficialByFileName } from '../personalities/officialRegistry';
+import {
+  isDedicatedBookPath,
+  pickRepertoireMove,
+  selectMatchRepertoirePlan,
+  type MatchRepertoirePlan,
+} from '../personalities/openingRepertoire';
 import { UciEngineProcess } from '../uci/uciProcess';
+import { isBookOptionName, resolveEngineBookOptionValue } from './bookPathResolver';
 
 type Send = (m: ServerMessage) => void;
 /** Retourne les couples option/valeur d'un fichier de personnalité pour un moteur donné. */
@@ -18,6 +26,7 @@ function clampSpin(value: string, min?: number, max?: number): string {
 /** Gère un moteur par rôle (white/black/analyzer) pour une connexion WebSocket. */
 export class EngineOrchestrator {
   private sessions = new Map<EngineRole, UciEngineProcess>();
+  private repertoires = new Map<EngineRole, { plan: MatchRepertoirePlan; elo: number }>();
 
   constructor(
     private readonly getEngine: (id: string) => EngineConfig | undefined,
@@ -30,7 +39,29 @@ export class EngineOrchestrator {
       case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality, msg.personalityText, msg.targetElo, msg.bookPath);
       case 'engine.stop': return this.stop(msg.role);
       case 'engine.go': {
-        this.require(msg.role).go(msg.fen, msg.moves, msg.go);
+        const proc = this.require(msg.role);
+        if (msg.role === 'white' || msg.role === 'black') {
+          const rep = this.repertoires.get(msg.role);
+          if (rep) {
+            const pick = pickRepertoireMove({
+              role: msg.role,
+              fen: msg.fen,
+              moves: msg.moves,
+              favoriteOpenings: rep.plan.openings,
+              elo: rep.elo,
+              maxPliesOverride: rep.plan.maxPlies,
+            });
+            if (pick) {
+              const tag = rep.plan.source === 'temperament'
+                ? `répertoire style ${rep.plan.temperamentTag ?? 'libre'}`
+                : 'répertoire perso';
+              this.send({ type: 'engine.log', role: msg.role, direction: 'out', line: `# ${tag} (${pick.openingLabel}) -> ${pick.uci}` });
+              this.send({ type: 'engine.bestmove', role: msg.role, move: pick.uci });
+              return;
+            }
+          }
+        }
+        proc.go(msg.fen, msg.moves, msg.go);
         return;
       }
       case 'engine.halt': this.require(msg.role).stopSearch(); return;
@@ -71,14 +102,22 @@ export class EngineOrchestrator {
     proc.on('bestmove', (move, ponder) => this.send({ type: 'engine.bestmove', role, move, ...(ponder ? { ponder } : {}) }));
     proc.on('log', (direction, line) => this.send({ type: 'engine.log', role, direction, line }));
     proc.on('error', (e) => this.send({ type: 'engine.error', role, message: e.message }));
-    proc.on('exit', () => { this.sessions.delete(role); this.send({ type: 'engine.exit', role }); });
+    proc.on('exit', () => { this.sessions.delete(role); this.repertoires.delete(role); this.send({ type: 'engine.exit', role }); });
     await proc.start();
     // Seules les options réellement déclarées par le moteur sont appliquées
     const known = new Map(proc.options.map((o) => [o.name.toLowerCase(), o.name]));
+    const isRodent = cfg.dialect === 'rodent4' || cfg.dialect === 'rodent5';
+    const officialMeta = isRodent && personality ? getOfficialByFileName(cfg.dialect, personality) : undefined;
     const applyKnownOptions = (opts: Record<string, string>, strict: boolean) => {
       for (const [name, value] of Object.entries(opts)) {
-        const real = known.get(name.toLowerCase());
+        const lower = name.toLowerCase();
+        const real = known.get(lower);
         if (!real) {
+          if (isRodent && (lower === 'uci_elo' || lower === 'uci_limitstrength')) {
+            if (lower === 'uci_elo') proc.setOption('UCI_Elo', clampSpin(value, 800, 3000));
+            else proc.setOption('UCI_LimitStrength', value === 'false' ? 'false' : 'true');
+            continue;
+          }
           if (strict) throw new Error(`Option inconnue pour ce moteur : ${name}`);
           this.send({ type: 'engine.log', role, direction: 'out', line: `# option ignorée : ${name}` });
           continue;
@@ -90,6 +129,7 @@ export class EngineOrchestrator {
     if (cfg.options) {
       try { applyKnownOptions(cfg.options, false); } catch (e) { await proc.quit(); throw e; }
     }
+    let hasDedicatedBook = Boolean(bookPath && !/[\r\n\0]/.test(bookPath));
     if (personality || personalityText) {
       // Un fichier de personnalité est une suite de `setoption`. Rodent masque la plupart de ses paramètres en UCI
       // tout en les acceptant : pour les dialectes Rodent on envoie donc tout, sans filtrer sur la liste `uci`.
@@ -97,7 +137,15 @@ export class EngineOrchestrator {
       const pairs: Array<[string, string]> = personalityText
         ? parsePersonality(personalityText).lines.flatMap((l): Array<[string, string]> => (l.kind === 'option' ? [[l.name, l.value]] : []))
         : this.loadPersonality(cfg, personality as string);
-      for (const [name, value] of pairs) {
+      for (const [name, rawValue] of pairs) {
+        const isBookOpt = isBookOptionName(name);
+        const value = isBookOpt
+          ? resolveEngineBookOptionValue(cfg.binaryPath, cfg.dialect, rawValue)
+          : rawValue;
+        if (isBookOpt && isDedicatedBookPath(value)) hasDedicatedBook = true;
+        if (value !== rawValue) {
+          this.send({ type: 'engine.log', role, direction: 'out', line: `# livre corrigé (${name}) : ${rawValue} -> ${value}` });
+        }
         const real = known.get(name.toLowerCase());
         if (real && real.toLowerCase() !== 'personalityfile') proc.setOption(real, value);
         else if (trustFile && name.toLowerCase() !== 'personalityfile') proc.setOption(name, value);
@@ -117,27 +165,41 @@ export class EngineOrchestrator {
       }
     }
     try { applyKnownOptions(options, true); } catch (e) { await proc.quit(); throw e; }
-    if (targetElo !== undefined) {
-      const limitOpt = known.get('uci_limitstrength');
-      const eloOptName = known.get('uci_elo');
+    const effectiveElo = officialMeta ? officialMeta.elo : targetElo;
+    if (officialMeta?.unboundedStrength) {
+      const limitOpt = known.get('uci_limitstrength') ?? (isRodent ? 'UCI_LimitStrength' : undefined);
+      if (limitOpt) proc.setOption(limitOpt, 'false');
+    } else if (effectiveElo !== undefined) {
+      const limitOpt = known.get('uci_limitstrength') ?? (isRodent ? 'UCI_LimitStrength' : undefined);
+      const eloOptName = known.get('uci_elo') ?? (isRodent ? 'UCI_Elo' : undefined);
       if (limitOpt) proc.setOption(limitOpt, 'true');
       if (eloOptName) {
         const meta = proc.options.find((o) => o.name === eloOptName);
-        const clamped = Math.max(meta?.min ?? 400, Math.min(meta?.max ?? 3000, Math.round(targetElo)));
+        const clamped = Math.max(meta?.min ?? 400, Math.min(meta?.max ?? 3000, Math.round(effectiveElo)));
         proc.setOption(eloOptName, String(clamped));
       } else {
-        this.send({ type: 'engine.log', role, direction: 'out', line: `# UCI_Elo non supporté par ce moteur (cible ${targetElo})` });
+        this.send({ type: 'engine.log', role, direction: 'out', line: `# UCI_Elo non supporté par ce moteur (cible ${effectiveElo})` });
       }
     }
     await proc.isReady();
     proc.newGame();
     this.sessions.set(role, proc);
+    if ((role === 'white' || role === 'black') && officialMeta && !hasDedicatedBook) {
+      const plan = selectMatchRepertoirePlan({
+        role,
+        favoriteOpenings: officialMeta.favoriteOpenings,
+        temperamentTag: officialMeta.temperamentTag,
+        elo: officialMeta.elo,
+      });
+      if (plan) this.repertoires.set(role, { plan, elo: officialMeta.elo });
+    }
     this.send({ type: 'engine.ready', role, name: proc.identity.name ?? cfg.name });
   }
 
   async stop(role: EngineRole): Promise<void> {
     const s = this.sessions.get(role);
     this.sessions.delete(role);
+    this.repertoires.delete(role);
     if (s) await s.quit();
   }
 

@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { EngineConfig, EngineRole, OpeningBooksConfig, ServerMessage, UciInfoLine, UciScore } from '@rcg/shared';
+import type { EngineConfig, EngineRole, OfficialPersonalityMeta, OpeningBooksConfig, ServerMessage, UciInfoLine, UciScore } from '@rcg/shared';
 import { WsClient, api } from '../services/apiClient';
 import {
-  fenAt, isAtLive, newGame, playUci, statusAt, turnAt, uciMoves, undo, gotoPly, legalTargets, needsPromotion,
+  fenAt, hasOnlyKing, isAtLive, newGame, playUci, pvToSan, statusAt, turnAt, uciMoves, undo, gotoPly, legalTargets, needsPromotion,
   type GameState, type GameStatus,
 } from '../domain/chessGame';
+import {
+  evaluateCandidateMove, loadMoveCheckEnabled, saveMoveCheckEnabled,
+  type EvalSnapshot, type MoveWarning,
+} from '../domain/moveCheck';
 import { flagged, initClock, pause, press, remaining, start as clockStart, type ClockConfig, type ClockState } from '../domain/clockController';
-import type { ArrowSpec, BoardMove } from '../components/board/boardTypes';
+import { loadGameArrowsEnabled, saveGameArrowsEnabled, type ArrowSpec, type BoardMove } from '../components/board/boardTypes';
 import { generateOpponent, type RandomOpponent } from '../domain/randomPersonality';
 import type { ArchetypeId } from '../domain/randomArchetypes';
 
@@ -14,6 +18,10 @@ export interface SideConfig {
   kind: 'human' | 'engine';
   engineId?: string;
   personality?: string;
+  /** Métadonnées complètes si une personnalité officielle est sélectionnée */
+  personalityMeta?: OfficialPersonalityMeta;
+  /** Vrai en mode Adversaire Mystère jusqu'à la fin de la partie */
+  mysteryHidden?: boolean;
   /** Personnalité éphémère (mode aléatoire), envoyée en ligne au moteur */
   personalityText?: string;
   /** Chemin d'opening book (.bin) ou '__random__' pour tirer dans le dossier global */
@@ -50,20 +58,61 @@ export interface AdvisorHint { fen: string; turn: 'w' | 'b'; move: string; score
 
 export type Phase = 'idle' | 'starting' | 'running' | 'paused' | 'over';
 
+export interface PendingCandidateMove {
+  uci: string;
+  from: string;
+  to: string;
+  fenAfter: string;
+  turnAfter: 'w' | 'b';
+  inCheckAfter: boolean;
+}
+
 export const DEFAULT_SETTINGS: GameSettings = {
   white: { kind: 'human' }, black: { kind: 'human' }, baseMin: 5, incSec: 3, moveTimeMs: 1000,
 };
 
 const MAX_LOG = 400;
+const MAX_PREEVAL_CACHE = 24;
+const MOVE_CHECK_TIMEOUT_MS = 5000;
 
-export function useChessApp() {
+type AdvisorRequest =
+  | { kind: 'hint'; fen: string; turn: 'w' | 'b'; score?: UciScore; pv?: string[] }
+  | { kind: 'pre-eval'; fen: string; turn: 'w' | 'b'; score?: UciScore; pv?: string[] }
+  | {
+      kind: 'check-before';
+      uci: string;
+      san: string;
+      fenBefore: string;
+      fenAfter: string;
+      startFen: string;
+      movesBefore: string[];
+      mover: 'w' | 'b';
+      score?: UciScore;
+      pv?: string[];
+    }
+  | {
+      kind: 'check-after';
+      uci: string;
+      san: string;
+      fenBefore: string;
+      fenAfter: string;
+      mover: 'w' | 'b';
+      before: EvalSnapshot;
+      score?: UciScore;
+      pv?: string[];
+    };
+
+export function useChessApp(analysisGameOverride?: GameState | null, suppressMoveCheck = false) {
   const [engines, setEngines] = useState<EngineConfig[]>([]);
+  const [officialPersonalities, setOfficialPersonalities] = useState<OfficialPersonalityMeta[]>([]);
   const [booksConfig, setBooksConfig] = useState<OpeningBooksConfig>({ dir: null, books: [] });
+  const [undoUsed, setUndoUsed] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
   const [game, setGameState] = useState<GameState>(newGame());
   const [phase, setPhase] = useState<Phase>('idle');
   const [forcedResult, setForcedResult] = useState<GameStatus | null>(null);
   const [clock, setClock] = useState<ClockState>(initClock({ baseMs: 0, incrementMs: 0 }));
+  const [activeClockCfg, setActiveClockCfg] = useState<ClockConfig>(() => ({ baseMs: DEFAULT_SETTINGS.baseMin * 60_000, incrementMs: DEFAULT_SETTINGS.incSec * 1000 }));
   const [now, setNow] = useState(() => Date.now());
   const [thinking, setThinking] = useState<EngineRole | null>(null);
   const [ready, setReady] = useState<ReadonlySet<EngineRole>>(new Set());
@@ -73,7 +122,11 @@ export function useChessApp() {
   const [analysisOn, setAnalysisOn] = useState(false);
   const [analyzerEngineId, setAnalyzerEngineId] = useState<string | null>(null);
   const [multipv, setMultipv] = useState(3);
-  const [showArrows, setShowArrows] = useState(true);
+  const [showArrows, setShowArrowsState] = useState<boolean>(() => loadGameArrowsEnabled());
+  const setShowArrows = useCallback((enabled: boolean) => {
+    saveGameArrowsEnabled(enabled);
+    setShowArrowsState(enabled);
+  }, []);
   const [engineScore, setEngineScore] = useState<{ score: UciScore; turn: 'w' | 'b' } | null>(null);
   const [orientation, setOrientation] = useState<'w' | 'b'>('w');
   const [random, setRandom] = useState<RandomSetup>({ opp: null, elo: 1600, side: 'r', archetype: 'any', played: false });
@@ -81,22 +134,88 @@ export function useChessApp() {
   const [advisorAuto, setAdvisorAuto] = useState(false);
   const [advisorLoading, setAdvisorLoading] = useState(false);
   const [advisorHint, setAdvisorHint] = useState<AdvisorHint | null>(null);
+  const [moveCheckEnabled, setMoveCheckEnabledState] = useState<boolean>(loadMoveCheckEnabled);
+  const [moveChecking, setMoveChecking] = useState(false);
+  const [pendingMoveWarning, setPendingMoveWarning] = useState<MoveWarning | null>(null);
+  const [pendingMove, setPendingMove] = useState<PendingCandidateMove | null>(null);
 
   const gameRef = useRef(game); gameRef.current = game;
+  const analyzedGame = analysisGameOverride ?? game;
+  const analyzedGameRef = useRef(analyzedGame); analyzedGameRef.current = analyzedGame;
   const phaseRef = useRef(phase); phaseRef.current = phase;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const clockRef = useRef(clock); clockRef.current = clock;
+  const activeClockCfgRef = useRef(activeClockCfg); activeClockCfgRef.current = activeClockCfg;
   const thinkingRef = useRef<EngineRole | null>(null);
+  const readyRef = useRef(ready); readyRef.current = ready;
   const analyzerReady = useRef(false);
   const advisorStartedIdRef = useRef<string | null>(null);
-  const advisorPendingGoRef = useRef<{ fen: string; moves: string[] } | null>(null);
-  const advisorReqRef = useRef<{ fen: string; turn: 'w' | 'b'; score?: UciScore; pv?: string[] } | null>(null);
+  const advisorPendingGoRef = useRef<{ fen: string; moves: string[]; movetime: number } | null>(null);
+  const advisorReqRef = useRef<AdvisorRequest | null>(null);
+  const advisorEngineIdRef = useRef(advisorEngineId); advisorEngineIdRef.current = advisorEngineId;
+  const advisorAutoRef = useRef(advisorAuto); advisorAutoRef.current = advisorAuto;
+  const moveCheckEnabledRef = useRef(moveCheckEnabled); moveCheckEnabledRef.current = moveCheckEnabled;
+  const suppressMoveCheckRef = useRef(suppressMoveCheck); suppressMoveCheckRef.current = suppressMoveCheck;
+  const moveCheckingRef = useRef(moveChecking); moveCheckingRef.current = moveChecking;
+  const pendingMoveWarningRef = useRef(pendingMoveWarning); pendingMoveWarningRef.current = pendingMoveWarning;
+  const preEvalCacheRef = useRef<Map<string, EvalSnapshot>>(new Map());
+  const checkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const booksConfigRef = useRef(booksConfig); booksConfigRef.current = booksConfig;
   const ws = useMemo(() => new WsClient(), []);
 
+  const cachePreEval = useCallback((snap: EvalSnapshot) => {
+    const map = preEvalCacheRef.current;
+    map.set(snap.fen, snap);
+    if (map.size > MAX_PREEVAL_CACHE) {
+      const oldest = Array.from(map)[0]?.[0];
+      if (oldest !== undefined) map.delete(oldest);
+    }
+  }, []);
+
+  const clearMoveCheckPending = useCallback(() => {
+    if (checkTimeoutRef.current !== null) {
+      clearTimeout(checkTimeoutRef.current);
+      checkTimeoutRef.current = null;
+    }
+    const cur = advisorReqRef.current;
+    if (cur && (cur.kind === 'check-before' || cur.kind === 'check-after')) {
+      advisorReqRef.current = null;
+    }
+    setMoveChecking(false);
+    setPendingMoveWarning(null);
+    setPendingMove(null);
+  }, []);
+
+  const dispatchAdvisorGo = useCallback((eid: string, fen: string, moves: string[], movetime: number) => {
+    if (advisorStartedIdRef.current !== eid || !readyRef.current.has('advisor')) {
+      advisorStartedIdRef.current = eid;
+      advisorPendingGoRef.current = { fen, moves, movetime };
+      ws.send({ type: 'engine.start', role: 'advisor', engineId: eid, options: {} });
+    } else {
+      ws.send({ type: 'engine.halt', role: 'advisor' });
+      ws.send({ type: 'engine.go', role: 'advisor', fen, moves, go: { movetime } });
+    }
+  }, [ws]);
+
+  const setMoveCheckEnabled = useCallback((enabled: boolean) => {
+    saveMoveCheckEnabled(enabled);
+    setMoveCheckEnabledState(enabled);
+    if (!enabled) {
+      clearMoveCheckPending();
+      preEvalCacheRef.current.clear();
+      // Si l'option est décochée et que le conseil n'en a pas besoin, couper le moteur d'arrière-plan
+      if (!advisorAutoRef.current && advisorReqRef.current?.kind !== 'hint') {
+        advisorReqRef.current = null;
+        advisorPendingGoRef.current = null;
+        advisorStartedIdRef.current = null;
+        ws.send({ type: 'engine.stop', role: 'advisor' });
+      }
+    }
+  }, [clearMoveCheckPending, ws]);
+
   const setGame = useCallback((g: GameState) => { gameRef.current = g; setGameState(g); }, []);
   const clockCfg = (s: GameSettings): ClockConfig => ({ baseMs: s.baseMin * 60_000, incrementMs: s.incSec * 1000 });
-  const usesClock = settings.baseMin > 0;
+  const usesClock = phase === 'idle' ? settings.baseMin > 0 : activeClockCfg.baseMs > 0;
 
   const refreshEngines = useCallback(async () => {
     try {
@@ -127,25 +246,28 @@ export function useChessApp() {
     const next = playUci(g, uci);
     if (!next) return false;
     const mover = turnAt(g);
+    setPendingMove(null);
     setGame(next);
     if (phaseRef.current === 'running' && usesClockRef.current) {
-      setClock((c) => press(c, mover, clockCfg(settingsRef.current), Date.now()));
+      setClock((c) => press(c, mover, activeClockCfgRef.current, Date.now()));
     }
     return true;
   }, [setGame]);
   const usesClockRef = useRef(usesClock); usesClockRef.current = usesClock;
 
   const endGame = useCallback((status: GameStatus) => {
+    clearMoveCheckPending();
     setForcedResult(status);
     setPhase('over');
     setClock((c) => pause(c, Date.now()));
     if (thinkingRef.current) { ws.send({ type: 'engine.halt', role: thinkingRef.current }); thinkingRef.current = null; setThinking(null); }
-  }, [ws]);
+  }, [ws, clearMoveCheckPending]);
 
   // ---- WebSocket ----
   useEffect(() => {
     ws.connect();
     void api.detectStockfish().catch(() => ({ found: false })).finally(() => { void refreshEngines(); });
+    void api.listOfficialPersonalities().then(setOfficialPersonalities).catch(() => setOfficialPersonalities([]));
     void refreshBooks();
     const off = ws.subscribe((m: ServerMessage) => {
       switch (m.type) {
@@ -154,24 +276,43 @@ export function useChessApp() {
           if (m.role === 'advisor' && advisorPendingGoRef.current) {
             const pending = advisorPendingGoRef.current;
             advisorPendingGoRef.current = null;
-            ws.send({ type: 'engine.go', role: 'advisor', fen: pending.fen, moves: pending.moves, go: { movetime: 1000 } });
+            ws.send({ type: 'engine.go', role: 'advisor', fen: pending.fen, moves: pending.moves, go: { movetime: pending.movetime } });
           }
           setReady((r) => new Set(r).add(m.role));
           break;
         case 'engine.exit':
           if (m.role === 'analyzer') analyzerReady.current = false;
-          if (m.role === 'advisor') { advisorStartedIdRef.current = null; advisorPendingGoRef.current = null; setAdvisorLoading(false); }
+          if (m.role === 'advisor') {
+            const req = advisorReqRef.current;
+            advisorStartedIdRef.current = null;
+            advisorPendingGoRef.current = null;
+            advisorReqRef.current = null;
+            setAdvisorLoading(false);
+            if (req && (req.kind === 'check-before' || req.kind === 'check-after')) {
+              clearMoveCheckPending();
+              if (fenAt(gameRef.current) === req.fenBefore) commitMove(req.uci);
+            }
+          }
           setReady((r) => { const n = new Set(r); n.delete(m.role); return n; });
           break;
         case 'engine.error':
-          if (m.role === 'advisor') { advisorPendingGoRef.current = null; setAdvisorLoading(false); }
+          if (m.role === 'advisor') {
+            const req = advisorReqRef.current;
+            advisorPendingGoRef.current = null;
+            advisorReqRef.current = null;
+            setAdvisorLoading(false);
+            if (req && (req.kind === 'check-before' || req.kind === 'check-after')) {
+              clearMoveCheckPending();
+              if (fenAt(gameRef.current) === req.fenBefore) commitMove(req.uci);
+            }
+          }
           setError(`${m.role}: ${m.message}`);
           break;
         case 'engine.log':
           setLog((l) => (l.length >= MAX_LOG ? l.slice(-MAX_LOG + 1) : l).concat({ role: m.role, direction: m.direction, line: m.line }));
           break;
         case 'engine.info': {
-          const g = gameRef.current;
+          const g = analyzedGameRef.current;
           if (m.role === 'analyzer') {
             const mpv = m.info.multipv ?? 1;
             setLines((prev) => ({ ...prev, [mpv]: { ...m.info, fen: fenAt(g), turn: turnAt(g) } }));
@@ -187,16 +328,90 @@ export function useChessApp() {
         }
         case 'engine.bestmove': {
           if (m.role === 'advisor') {
-            setAdvisorLoading(false);
             const req = advisorReqRef.current;
-            if (req && m.move && m.move !== '0000') {
-              setAdvisorHint({
-                fen: req.fen,
-                turn: req.turn,
-                move: m.move,
-                ...(req.score ? { score: req.score } : {}),
-                ...(req.pv ? { pv: req.pv } : { pv: [m.move] }),
+            advisorReqRef.current = null;
+            if (!req) { setAdvisorLoading(false); break; }
+            if (req.kind === 'hint') {
+              setAdvisorLoading(false);
+              if (m.move && m.move !== '0000') {
+                setAdvisorHint({
+                  fen: req.fen,
+                  turn: req.turn,
+                  move: m.move,
+                  ...(req.score ? { score: req.score } : {}),
+                  ...(req.pv ? { pv: req.pv } : { pv: [m.move] }),
+                });
+                if (req.score) cachePreEval({ fen: req.fen, turn: req.turn, score: req.score, bestMove: m.move });
+              }
+            } else if (req.kind === 'pre-eval') {
+              if (req.score && m.move && m.move !== '0000') {
+                cachePreEval({ fen: req.fen, turn: req.turn, score: req.score, bestMove: m.move });
+              }
+            } else if (req.kind === 'check-before') {
+              if (fenAt(gameRef.current) !== req.fenBefore) {
+                clearMoveCheckPending();
+                break;
+              }
+              if (!req.score) {
+                clearMoveCheckPending();
+                commitMove(req.uci);
+                break;
+              }
+              const beforeSnap: EvalSnapshot = {
+                fen: req.fenBefore,
+                turn: req.mover,
+                score: req.score,
+                ...(m.move && m.move !== '0000' ? { bestMove: m.move } : {}),
+              };
+              cachePreEval(beforeSnap);
+              if (beforeSnap.bestMove === req.uci) {
+                clearMoveCheckPending();
+                commitMove(req.uci);
+                break;
+              }
+              advisorReqRef.current = {
+                kind: 'check-after',
+                uci: req.uci,
+                san: req.san,
+                fenBefore: req.fenBefore,
+                fenAfter: req.fenAfter,
+                mover: req.mover,
+                before: beforeSnap,
+              };
+              ws.send({
+                type: 'engine.go',
+                role: 'advisor',
+                fen: req.startFen,
+                moves: req.movesBefore.concat(req.uci),
+                go: { movetime: 400 },
               });
+            } else if (req.kind === 'check-after') {
+              if (checkTimeoutRef.current !== null) {
+                clearTimeout(checkTimeoutRef.current);
+                checkTimeoutRef.current = null;
+              }
+              setMoveChecking(false);
+              if (fenAt(gameRef.current) !== req.fenBefore) break;
+              if (!req.score) { commitMove(req.uci); break; }
+              const afterSnap: EvalSnapshot = {
+                fen: req.fenAfter,
+                turn: req.mover === 'w' ? 'b' : 'w',
+                score: req.score,
+                ...(m.move && m.move !== '0000' ? { bestMove: m.move } : {}),
+              };
+              const bestMoveSan = req.before.bestMove
+                ? (pvToSan(req.fenBefore, [req.before.bestMove], 1)[0] ?? req.before.bestMove)
+                : undefined;
+              const warning = evaluateCandidateMove({
+                uci: req.uci,
+                san: req.san,
+                mover: req.mover,
+                before: req.before,
+                after: afterSnap,
+                ...(bestMoveSan ? { bestMoveSan } : {}),
+              });
+              if (warning) setPendingMoveWarning(warning);
+              else commitMove(req.uci);
             }
             break;
           }
@@ -208,8 +423,12 @@ export function useChessApp() {
         }
       }
     });
-    return () => { off(); ws.close(); };
-  }, [ws, refreshEngines, refreshBooks, commitMove]);
+    return () => {
+      if (checkTimeoutRef.current !== null) clearTimeout(checkTimeoutRef.current);
+      off();
+      ws.close();
+    };
+  }, [ws, refreshEngines, refreshBooks, commitMove, cachePreEval, clearMoveCheckPending]);
 
   // ---- tick horloge ----
   useEffect(() => {
@@ -217,8 +436,16 @@ export function useChessApp() {
     const id = setInterval(() => {
       const t = Date.now();
       setNow(t);
+      if (moveCheckingRef.current || pendingMoveWarningRef.current !== null) return;
       const f = flagged(clockRef.current, t);
-      if (f) endGame({ result: f === 'w' ? '0-1' : '1-0', reason: 'timeout', inCheck: false });
+      if (f) {
+        const winner: 'w' | 'b' = f === 'w' ? 'b' : 'w';
+        if (hasOnlyKing(fenAt(gameRef.current), winner)) {
+          endGame({ result: '1/2-1/2', reason: 'insufficient', inCheck: false });
+        } else {
+          endGame({ result: f === 'w' ? '0-1' : '1-0', reason: 'timeout', inCheck: false });
+        }
+      }
     }, 100);
     return () => clearInterval(id);
   }, [phase, usesClock, endGame]);
@@ -258,18 +485,20 @@ export function useChessApp() {
     const go = usesClock
       ? {
           wtime: Math.round(remaining(clockRef.current, 'w', t)), btime: Math.round(remaining(clockRef.current, 'b', t)),
-          winc: settings.incSec * 1000, binc: settings.incSec * 1000,
+          winc: activeClockCfg.incrementMs, binc: activeClockCfg.incrementMs,
         }
       : { movetime: settings.moveTimeMs };
     ws.send({ type: 'engine.go', role, fen: game.startFen, moves: uciMoves(game), go });
-  }, [phase, game, ready, settings, usesClock, liveStatus, ws]);
+  }, [phase, game, ready, settings, usesClock, activeClockCfg, liveStatus, ws]);
 
   // ---- analyse continue ----
+  const analyzedFen = fenAt(analyzedGame);
+  const analyzedMovesKey = analyzedGame.moves.slice(0, analyzedGame.ply).map((m) => m.uci).join(' ');
   useEffect(() => {
     if (!analysisOn || !analyzerEngineId || !ready.has('analyzer')) return;
     setLines({});
-    ws.send({ type: 'analysis.start', fen: game.startFen, moves: uciMoves(game), multipv });
-  }, [analysisOn, analyzerEngineId, ready, game.ply, game.moves.length, multipv, game.startFen, ws, game]);
+    ws.send({ type: 'analysis.start', fen: analyzedGame.startFen, moves: uciMoves(analyzedGame), multipv });
+  }, [analysisOn, analyzerEngineId, ready, analyzedFen, analyzedMovesKey, analyzedGame.startFen, multipv, ws]);
 
   useEffect(() => {
     if (!analysisOn) { ws.send({ type: 'analysis.stop' }); return; }
@@ -280,6 +509,7 @@ export function useChessApp() {
 
   // ---- actions ----
   const startGame = useCallback((overrideSettings?: GameSettings) => {
+    clearMoveCheckPending();
     const s = overrideSettings ?? settingsRef.current;
     if (overrideSettings) {
       settingsRef.current = overrideSettings;
@@ -290,33 +520,39 @@ export function useChessApp() {
     setReady((r) => { const n = new Set(r); n.delete('white'); n.delete('black'); return n; });
     thinkingRef.current = null; setThinking(null);
     setGame(newGame());
+    setUndoUsed(false);
     setForcedResult(null);
     setEngineScore(null);
-    setClock(initClock(clockCfg(s)));
+    const cfg = clockCfg(s);
+    activeClockCfgRef.current = cfg;
+    setActiveClockCfg(cfg);
+    setClock(initClock(cfg));
     for (const [role, side] of [['white', s.white], ['black', s.black]] as const) {
       if (side.kind === 'engine' && side.engineId) {
         const options: Record<string, string> = {};
-        if (side.elo !== undefined) {
+        const lockedElo = side.personalityMeta ? side.personalityMeta.elo : side.elo;
+        if (lockedElo !== undefined) {
           options.UCI_LimitStrength = 'true';
-          options.UCI_Elo = String(side.elo);
+          options.UCI_Elo = String(lockedElo);
         }
         if (side.skillLevel !== undefined) options['Skill Level'] = String(side.skillLevel);
         const availableBooks = booksConfigRef.current.books;
         const resolvedBook = side.bookPath === '__random__'
           ? availableBooks[Math.floor(Math.random() * availableBooks.length)]?.path
           : side.bookPath;
+        const targetElo = side.personalityMeta ? side.personalityMeta.elo : side.targetElo;
         ws.send({
           type: 'engine.start', role, engineId: side.engineId,
           options,
           ...(side.personality ? { personality: side.personality } : {}),
           ...(side.personalityText ? { personalityText: side.personalityText } : {}),
-          ...(side.targetElo !== undefined ? { targetElo: side.targetElo } : {}),
+          ...(targetElo !== undefined ? { targetElo } : {}),
           ...(resolvedBook ? { bookPath: resolvedBook } : {}),
         });
       }
     }
     setPhase('starting');
-  }, [ws, setGame]);
+  }, [ws, setGame, clearMoveCheckPending]);
 
   /** Mode aléatoire : tire un adversaire (nom, moteur Rodent, personnalité, livre d'ouvertures) sans le lancer. */
   const drawRandom = useCallback(() => {
@@ -358,35 +594,136 @@ export function useChessApp() {
   }, [ws]);
 
   const stopGame = useCallback(() => {
+    clearMoveCheckPending();
     for (const role of ['white', 'black'] as const) ws.send({ type: 'engine.stop', role });
     thinkingRef.current = null; setThinking(null);
     setClock((c) => pause(c, Date.now()));
     setPhase('idle');
-  }, [ws]);
+  }, [ws, clearMoveCheckPending]);
 
-  const resign = useCallback((side: 'w' | 'b') => endGame({ result: side === 'w' ? '0-1' : '1-0', reason: 'resign', inCheck: false }), [endGame]);
+  const resign = useCallback((side: 'w' | 'b') => {
+    clearMoveCheckPending();
+    endGame({ result: side === 'w' ? '0-1' : '1-0', reason: 'resign', inCheck: false });
+  }, [endGame, clearMoveCheckPending]);
 
-  const humanMove = useCallback((m: BoardMove) => {
-    if (!isAtLive(gameRef.current)) return;
-    commitMove(m.from + m.to + (m.promotion ?? ''));
+  const confirmPendingMove = useCallback(() => {
+    const w = pendingMoveWarningRef.current;
+    if (!w) return;
+    setPendingMoveWarning(null);
+    commitMove(w.uci);
   }, [commitMove]);
 
+  const cancelPendingMove = useCallback(() => {
+    setPendingMoveWarning(null);
+    setPendingMove(null);
+    if (phaseRef.current === 'running' && usesClockRef.current) {
+      setClock((c) => clockStart(c, turnAt(gameRef.current), Date.now()));
+    }
+  }, []);
+
+  const humanMove = useCallback((m: BoardMove) => {
+    const g = gameRef.current;
+    if (!isAtLive(g) || moveCheckingRef.current || pendingMoveWarningRef.current) return;
+    const uci = m.from + m.to + (m.promotion ?? '');
+    const eid = advisorEngineIdRef.current;
+    if (!moveCheckEnabledRef.current || suppressMoveCheckRef.current || !eid) {
+      commitMove(uci);
+      return;
+    }
+    const next = playUci(g, uci);
+    if (!next) return;
+    // Un coup qui termine la partie (mat/pat/nulle) est joué directement
+    if (statusAt(next).result !== '*') {
+      commitMove(uci);
+      return;
+    }
+    const fenBefore = fenAt(g);
+    const fenAfter = fenAt(next);
+    const mover = turnAt(g);
+    const san = next.moves[next.moves.length - 1]?.san ?? uci;
+    const movesBefore = uciMoves(g);
+    const cachedBefore = preEvalCacheRef.current.get(fenBefore) ?? null;
+
+    if (cachedBefore?.bestMove === uci) {
+      commitMove(uci);
+      return;
+    }
+
+    const nextStatus = statusAt(next);
+    if (phaseRef.current === 'running' && usesClockRef.current) {
+      setClock((c) => pause(c, Date.now()));
+    }
+    setMoveChecking(true);
+    setPendingMove({
+      uci,
+      from: m.from,
+      to: m.to,
+      fenAfter,
+      turnAfter: turnAt(next),
+      inCheckAfter: nextStatus.inCheck,
+    });
+    if (checkTimeoutRef.current !== null) clearTimeout(checkTimeoutRef.current);
+    checkTimeoutRef.current = setTimeout(() => {
+      checkTimeoutRef.current = null;
+      const cur = advisorReqRef.current;
+      if (cur && (cur.kind === 'check-before' || cur.kind === 'check-after')) {
+        advisorReqRef.current = null;
+        setMoveChecking(false);
+        if (fenAt(gameRef.current) === cur.fenBefore) commitMove(cur.uci);
+        else setPendingMove(null);
+      }
+    }, MOVE_CHECK_TIMEOUT_MS);
+
+    if (cachedBefore) {
+      advisorReqRef.current = {
+        kind: 'check-after',
+        uci,
+        san,
+        fenBefore,
+        fenAfter,
+        mover,
+        before: cachedBefore,
+      };
+      dispatchAdvisorGo(eid, g.startFen, movesBefore.concat(uci), 400);
+    } else {
+      advisorReqRef.current = {
+        kind: 'check-before',
+        uci,
+        san,
+        fenBefore,
+        fenAfter,
+        startFen: g.startFen,
+        movesBefore,
+        mover,
+      };
+      dispatchAdvisorGo(eid, g.startFen, movesBefore, 350);
+    }
+  }, [commitMove, dispatchAdvisorGo]);
+
   const undoMove = useCallback(() => {
+    clearMoveCheckPending();
     const g = gameRef.current;
     if (thinkingRef.current) { ws.send({ type: 'engine.halt', role: thinkingRef.current }); thinkingRef.current = null; setThinking(null); }
     const s = settingsRef.current;
     const humanTurnNow = (turnAt(g) === 'w' ? s.white : s.black).kind === 'human';
     const vsEngine = s.white.kind !== s.black.kind;
-    setGame(undo(g, vsEngine && humanTurnNow));
+    const nextGame = undo(g, vsEngine && humanTurnNow);
+    setUndoUsed(true);
+    setGame(nextGame);
     setForcedResult(null);
-    if (phaseRef.current === 'over') setPhase('paused');
-  }, [ws, setGame]);
+    if (phaseRef.current === 'over') {
+      setPhase('paused');
+    } else if (phaseRef.current === 'running' && usesClockRef.current) {
+      const nowMs = Date.now();
+      setClock((c) => clockStart(pause(c, nowMs), turnAt(nextGame), nowMs));
+    }
+  }, [ws, setGame, clearMoveCheckPending]);
 
-  const loadGame = useCallback((g: GameState) => { stopGame(); setGame(g); setForcedResult(null); setEngineScore(null); setAdvisorHint(null); }, [stopGame, setGame]);
+  const loadGame = useCallback((g: GameState) => { stopGame(); setUndoUsed(false); setGame(g); setForcedResult(null); setEngineScore(null); setAdvisorHint(null); }, [stopGame, setGame]);
 
   const clearHint = useCallback(() => {
     advisorPendingGoRef.current = null;
-    advisorReqRef.current = null;
+    if (advisorReqRef.current?.kind === 'hint') advisorReqRef.current = null;
     setAdvisorLoading(false);
     setAdvisorHint(null);
   }, []);
@@ -399,18 +736,11 @@ export function useChessApp() {
     const fen = fenAt(g);
     const turn = turnAt(g);
     const moves = uciMoves(g);
-    advisorReqRef.current = { fen, turn };
+    advisorReqRef.current = { kind: 'hint', fen, turn };
     setAdvisorHint(null);
     setAdvisorLoading(true);
-    if (advisorStartedIdRef.current !== eid || !ready.has('advisor')) {
-      advisorStartedIdRef.current = eid;
-      advisorPendingGoRef.current = { fen: g.startFen, moves };
-      ws.send({ type: 'engine.start', role: 'advisor', engineId: eid, options: {} });
-    } else {
-      ws.send({ type: 'engine.halt', role: 'advisor' });
-      ws.send({ type: 'engine.go', role: 'advisor', fen: g.startFen, moves, go: { movetime: 1000 } });
-    }
-  }, [advisorEngineId, ready, ws]);
+    dispatchAdvisorGo(eid, g.startFen, moves, 1000);
+  }, [advisorEngineId, dispatchAdvisorGo]);
 
   // Efface le conseil obsolète dès que la position change
   const currentFen = fenAt(game);
@@ -421,23 +751,39 @@ export function useChessApp() {
   // ---- dérivés pour la vue ----
   const viewTurn = turnAt(game);
   const humanSide = useMemo<'w' | 'b' | null>(() => {
-    if (!isAtLive(game) || phase === 'over' || phase === 'starting') return null;
+    if (!isAtLive(game) || phase === 'over' || phase === 'starting' || moveChecking || pendingMoveWarning !== null) return null;
     if (phase === 'idle') return viewTurn; // plateau libre
     const side = viewTurn === 'w' ? settings.white : settings.black;
     return side.kind === 'human' && phase === 'running' ? viewTurn : null;
-  }, [game, phase, viewTurn, settings]);
+  }, [game, phase, viewTurn, settings, moveChecking, pendingMoveWarning]);
 
   useEffect(() => {
     if (!advisorAuto || !advisorEngineId || humanSide === null || liveStatus.result !== '*') return;
     requestHint();
   }, [advisorAuto, advisorEngineId, humanSide, currentFen, liveStatus.result, requestHint]);
 
+  // Pré-évaluation silencieuse uniquement quand l'option "Es-tu sûr de ton coup ?" est cochée
+  useEffect(() => {
+    if (
+      !moveCheckEnabled || suppressMoveCheck || advisorAuto || !advisorEngineId ||
+      humanSide === null || liveStatus.result !== '*' || moveChecking || pendingMoveWarning !== null
+    ) return;
+    if (preEvalCacheRef.current.has(currentFen) || advisorReqRef.current) return;
+    const g = gameRef.current;
+    advisorReqRef.current = { kind: 'pre-eval', fen: currentFen, turn: turnAt(g) };
+    dispatchAdvisorGo(advisorEngineId, g.startFen, uciMoves(g), 450);
+  }, [
+    moveCheckEnabled, suppressMoveCheck, advisorAuto, advisorEngineId,
+    humanSide, currentFen, liveStatus.result, moveChecking, pendingMoveWarning, dispatchAdvisorGo,
+  ]);
+
   const arrows = useMemo<ArrowSpec[]>(() => {
+    if (!showArrows) return [];
     const list: ArrowSpec[] = [];
-    if (analysisOn && showArrows) {
+    if (analysisOn) {
       for (const [k, l] of Object.entries(lines)) {
         const mv = l.pv?.[0];
-        if (!mv || l.fen !== currentFen) continue;
+        if (!mv || l.fen !== analyzedFen) continue;
         list.push({ from: mv.slice(0, 2), to: mv.slice(2, 4), rank: Number(k) - 1 });
       }
     }
@@ -449,7 +795,7 @@ export function useChessApp() {
       }
     }
     return list;
-  }, [analysisOn, showArrows, lines, currentFen, advisorHint]);
+  }, [analysisOn, showArrows, lines, analyzedFen, advisorHint, currentFen]);
 
   const evalView = useMemo(() => {
     const l = lines[1];
@@ -458,16 +804,18 @@ export function useChessApp() {
   }, [analysisOn, lines, game, engineScore]);
 
   return {
-    engines, refreshEngines, booksConfig, refreshBooks, updateBooksDir, settings, setSettings, game, setGame, phase, forcedResult, clock, now, thinking,
+    ws, engines, officialPersonalities, refreshEngines, booksConfig, refreshBooks, updateBooksDir, settings, setSettings, game, setGame, phase, forcedResult, undoUsed, clock, now, thinking,
     random, setRandom,
     error, setError, log, lines, analysisOn, setAnalysisOn, analyzerEngineId, setAnalyzerEngineId, multipv, setMultipv,
     showArrows, setShowArrows, orientation, setOrientation, humanSide, arrows, evalView, liveStatus,
     advisorEngineId, setAdvisorEngineId, advisorAuto, setAdvisorAuto, advisorLoading, advisorHint,
+    moveCheckEnabled, setMoveCheckEnabled, moveChecking, pendingMoveWarning, pendingMove,
     status: forcedResult ?? statusAt(game), usesClock,
     actions: {
       startGame, drawRandom, startRandomGame, togglePause, stopGame, resign, humanMove, undoMove, loadGame,
+      confirmPendingMove, cancelPendingMove,
       requestHint, clearHint,
-      gotoPly: (p: number) => setGame(gotoPly(gameRef.current, p)),
+      gotoPly: (p: number) => { clearMoveCheckPending(); setGame(gotoPly(gameRef.current, p)); },
     },
     helpers: {
       legalTargets: (f: string) => legalTargets(game, f),

@@ -45,13 +45,19 @@ interface Props {
   booksConfig: OpeningBooksConfig;
   prefs: AppOpeningPrefs;
   onPrefsChange: (next: AppOpeningPrefs) => void;
+  showArrows: boolean;
+  onShowArrowsChange: (enabled: boolean) => void;
+  moveCheckEnabled: boolean;
+  onMoveCheckChange: (enabled: boolean) => void;
+  hasAdvisorEngine: boolean;
   onSaveBooksDir: (dir: string | null) => Promise<OpeningBooksConfig>;
   onRefreshBooks: () => Promise<void>;
   onClose: () => void;
 }
 
 export function SettingsModal({
-  booksConfig, prefs, onPrefsChange, onSaveBooksDir, onRefreshBooks, onClose,
+  booksConfig, prefs, onPrefsChange, showArrows, onShowArrowsChange, moveCheckEnabled, onMoveCheckChange, hasAdvisorEngine,
+  onSaveBooksDir, onRefreshBooks, onClose,
 }: Props) {
   const [dirInput, setDirInput] = useState(booksConfig.dir ?? '');
   const [busy, setBusy] = useState(false);
@@ -183,6 +189,14 @@ export function SettingsModal({
           <label className="check">
             <input
               type="checkbox"
+              checked={showArrows}
+              onChange={(e) => onShowArrowsChange(e.target.checked)}
+            />
+            <span>Afficher les flèches sur l'échiquier en mode Partie &amp; Bases (aussi activable via « Flèches ON/OFF » au-dessus du plateau)</span>
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
               checked={prefs.showOpeningArrows}
               onChange={(e) => onPrefsChange({ ...prefs, showOpeningArrows: e.target.checked })}
             />
@@ -203,6 +217,17 @@ export function SettingsModal({
               onChange={(e) => onPrefsChange({ ...prefs, continueWithEngine: e.target.checked })}
             />
             <span>Dans Ouvertures, poursuivre le conseil avec le moteur UCI au-delà du livre ECO</span>
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={moveCheckEnabled}
+              disabled={!hasAdvisorEngine}
+              onChange={(e) => onMoveCheckChange(e.target.checked)}
+            />
+            <span>
+              Demander « Es-tu sûr de ton coup ? » sur grosse gaffe uniquement (lance Stockfish en arrière-plan ; moteur arrêté si décoché)
+            </span>
           </label>
         </section>
 

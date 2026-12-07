@@ -39,9 +39,9 @@ describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
     expect(getPieceStyle(undefined).id).toBe(DEFAULT_PIECE_STYLE_ID);
   });
 
-  it('expose 7 modèles 3D de pièces (ibra-kdbra, CIS-Ajay, Morph Chess) avec jeux de couleurs distincts', () => {
+  it('expose 10 modèles 3D de pièces (Staunton, Grec, Blood Bowl, Filigrane, ibra-kdbra, CIS-Ajay, Morph Chess) avec jeux de couleurs distincts', () => {
     const models = listPieceModels();
-    expect(models.length).toBe(7);
+    expect(models.length).toBe(10);
     const ids = new Set(models.map((m) => m.id));
     expect(ids.size).toBe(models.length);
     const defaultStyles = new Set(models.map((m) => m.defaultPieceStyleId));
@@ -49,15 +49,18 @@ describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
     for (const m of models) {
       expect(getPieceStyle(m.defaultPieceStyleId).id).toBe(m.defaultPieceStyleId);
     }
+    expect(getPieceModel('procedural-greek').defaultPieceStyleId).toBe('greek-basalt');
+    expect(getPieceModel('procedural-bloodbowl').defaultPieceStyleId).toBe('bloodbowl-waaagh');
+    expect(getPieceModel('procedural-filigree').defaultPieceStyleId).toBe('elvish-metal');
     expect(getPieceModel('morph-ruby').usesOwnMaterials).toBe(true);
     expect(getPieceModel('morph-night-oath').usesOwnMaterials).toBe(true);
     expect(getPieceModel('inconnu').id).toBe(DEFAULT_PIECE_MODEL_ID);
     expect(getPieceModel(undefined).id).toBe(DEFAULT_PIECE_MODEL_ID);
   });
 
-  it('expose 7 modèles 2D de pièces distincts couvrant les 6 types de pièces avec fallback sûr', () => {
+  it('expose 10 modèles 2D de pièces distincts couvrant les 6 types de pièces avec fallback sûr', () => {
     const models = listPieceModels2d();
-    expect(models.length).toBe(7);
+    expect(models.length).toBe(10);
     const ids = new Set(models.map((m) => m.id));
     expect(ids.size).toBe(models.length);
 

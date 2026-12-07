@@ -79,3 +79,23 @@ export function xyToSquare(x: number, y: number, orientation: PieceColor): strin
 
 export const isSquareDark = (square: string): boolean =>
   (FILES.indexOf(square[0] as string) + Number(square[1])) % 2 === 1;
+
+export const GAME_ARROWS_STORAGE_KEY = 'mychess.gameArrows.v1';
+
+/** Charge la préférence d'affichage des flèches en partie (désactivé par défaut). */
+export function loadGameArrowsEnabled(storage?: Pick<Storage, 'getItem'>): boolean {
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    return store?.getItem(GAME_ARROWS_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Enregistre la préférence d'affichage des flèches en partie. */
+export function saveGameArrowsEnabled(enabled: boolean, storage?: Pick<Storage, 'setItem'>): void {
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    store?.setItem(GAME_ARROWS_STORAGE_KEY, enabled ? '1' : '0');
+  } catch { /* sandbox / CSP */ }
+}

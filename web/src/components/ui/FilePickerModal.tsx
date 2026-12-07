@@ -89,7 +89,9 @@ export function FilePickerModal({ mode, initialPath, title, onSelect, onClose }:
                   onClick={() => onEntryClick(entry)}
                   onDoubleClick={() => { if (!entry.isDir && mode === 'file') { onSelect(entry.path); onClose(); } }}
                 >
-                  <span className="mono small">{entry.isDir ? `📁 ${entry.name}/` : entry.name}</span>
+                  <span className="mono small row" style={{ gap: 6 }}>
+                    {entry.isDir ? <><Icon name="folder" size={14} /> {entry.name}/</> : entry.name}
+                  </span>
                   {entry.isExec && !fileInDirMode && <span className="chip">exec</span>}
                 </button>
               </li>

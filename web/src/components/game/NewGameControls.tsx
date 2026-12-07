@@ -1,135 +1,401 @@
 import { useEffect, useState } from 'react';
-import type { OpeningBooksConfig, EngineConfig, PersonalityFileInfo } from '@rcg/shared';
-import { api } from '../../services/apiClient';
+import type {
+  EngineConfig,
+  OfficialPersonalityMeta,
+  OpeningBooksConfig,
+  PersonalityDuelRecord,
+} from '@rcg/shared';
+import type { GameSettings, Phase, SideConfig } from '../../state/useChessApp';
 import { Icon } from '../ui/Icon';
-import type { GameSettings, Phase, RandomSetup, SideConfig } from '../../state/useChessApp';
+import { PersonalityPickerModal } from '../personality/PersonalityPickerModal';
+import { dialectLabel } from '../personality/PersonalityBadges';
 import { RandomOpponentPanel } from './RandomOpponentPanel';
+import styles from './NewGameControls.module.css';
 
 interface Props {
   engines: EngineConfig[];
+  officialPersonalities: OfficialPersonalityMeta[];
+  duels: Record<string, PersonalityDuelRecord>;
   settings: GameSettings;
   onSettings: (s: GameSettings) => void;
   phase: Phase;
-  onStart: () => void;
+  onStart: (overrideSettings?: GameSettings, preferredOrientation?: 'w' | 'b') => void;
   onPause: () => void;
   onStop: () => void;
   onUndo: () => void;
   onResign: () => void;
   onOpenEngines: () => void;
   booksConfig: OpeningBooksConfig;
-  onOpenBooks: () => void;
-  random: RandomSetup;
-  onRandom: (r: RandomSetup) => void;
-  onDraw: () => void;
-  onStartRandom: () => void;
+  onInspectMeta: (meta: OfficialPersonalityMeta) => void;
 }
 
-function SideEditor({
-  label, side, engines, booksConfig, onChange,
-}: {
-  label: string; side: SideConfig; engines: EngineConfig[]; booksConfig: OpeningBooksConfig; onChange: (s: SideConfig) => void;
-}) {
-  const [files, setFiles] = useState<PersonalityFileInfo[]>([]);
-  const selectedEngine = side.kind === 'engine' ? engines.find((e) => e.id === side.engineId) : undefined;
-  const isStockfish = selectedEngine?.dialect === 'stockfish';
-  const isRodent = selectedEngine?.dialect === 'rodent4' || selectedEngine?.dialect === 'rodent5';
-  useEffect(() => {
-    if (side.kind === 'engine' && side.engineId && !isStockfish) api.listPersonalities(side.engineId).then(setFiles).catch(() => setFiles([]));
-    else setFiles([]);
-  }, [side.kind, side.engineId, isStockfish]);
-  const value = side.kind === 'human' ? 'human' : side.engineId ?? '';
-  const strengthMode = side.elo !== undefined ? 'elo' : side.skillLevel !== undefined ? 'skill' : 'max';
-  return (
-    <fieldset className="side">
-      <legend>{label}</legend>
-      <select aria-label={`Joueur ${label}`} value={value} onChange={(e) => {
-        const v = e.target.value;
-        onChange(v === 'human' ? { kind: 'human' } : { kind: 'engine', engineId: v });
-      }}>
-        <option value="human">Humain</option>
-        {side.kind === 'engine' && !side.engineId && <option value="" disabled>Choisir un moteur…</option>}
-        {engines.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-      </select>
-      {side.kind === 'engine' && !isStockfish && (
-        <select aria-label={`Personnalité ${label}`} value={side.personality ?? ''} onChange={(e) => onChange({ ...side, personality: e.target.value || undefined })}>
-          <option value="">Personnalité par défaut</option>
-          {files.map((f) => <option key={`${f.origin}${f.fileName}`} value={f.fileName}>{f.fileName.replace(/\.txt$/i, '')}{f.origin === 'app' ? ' (app)' : ''}</option>)}
-        </select>
-      )}
-      {side.kind === 'engine' && isRodent && booksConfig.books.length > 0 && (
-        <select aria-label={`Opening book ${label}`} value={side.bookPath ?? ''} onChange={(e) => onChange({ ...side, bookPath: e.target.value || undefined })}>
-          <option value="">Livre par défaut du moteur</option>
-          <option value="__random__">Livre au hasard ({booksConfig.books.length})</option>
-          {booksConfig.books.map((b) => <option key={b.path} value={b.path}>Livre : {b.label}</option>)}
-        </select>
-      )}
-      {side.kind === 'engine' && isStockfish && (
-        <div className="row wrap">
-          <select aria-label={`Force ${label}`} value={strengthMode} onChange={(e) => {
-            const m = e.target.value;
-            if (m === 'max') onChange({ kind: 'engine', engineId: side.engineId });
-            else if (m === 'elo') onChange({ kind: 'engine', engineId: side.engineId, elo: 1800 });
-            else onChange({ kind: 'engine', engineId: side.engineId, skillLevel: 10 });
-          }}>
-            <option value="max">Force maximale</option>
-            <option value="elo">Elo limité (1320–3190)</option>
-            <option value="skill">Niveau (0–20)</option>
-          </select>
-          {strengthMode === 'elo' && (
-            <input className="mono" type="number" min={1320} max={3190} step={50} style={{ width: 84 }}
-              aria-label={`Elo ${label}`} value={side.elo ?? 1800}
-              onChange={(e) => onChange({ ...side, elo: Math.min(3190, Math.max(1320, Number(e.target.value) || 1320)) })} />
-          )}
-          {strengthMode === 'skill' && (
-            <input className="mono" type="number" min={0} max={20} step={1} style={{ width: 68 }}
-              aria-label={`Niveau ${label}`} value={side.skillLevel ?? 10}
-              onChange={(e) => onChange({ ...side, skillLevel: Math.min(20, Math.max(0, Number(e.target.value) || 0)) })} />
-          )}
-        </div>
-      )}
-    </fieldset>
-  );
-}
+type MatchMode = 'opponent' | 'mystery' | 'duel';
+
+const CADENCES: ReadonlyArray<{ id: string; label: string; baseMin: number; incSec: number; moveTimeMs: number }> = [
+  { id: '3+2', label: '3 + 2', baseMin: 3, incSec: 2, moveTimeMs: 1000 },
+  { id: '5+3', label: '5 + 3', baseMin: 5, incSec: 3, moveTimeMs: 1000 },
+  { id: '10+5', label: '10 + 5', baseMin: 10, incSec: 5, moveTimeMs: 1000 },
+  { id: '15+10', label: '15 + 10', baseMin: 15, incSec: 10, moveTimeMs: 1000 },
+  { id: 'free', label: 'Sans pendule', baseMin: 0, incSec: 0, moveTimeMs: 1000 },
+];
 
 export function NewGameControls(p: Props) {
-  const [mode, setMode] = useState<'classic' | 'random'>('classic');
+  const [mode, setMode] = useState<MatchMode>('opponent');
+  const [playerColor, setPlayerColor] = useState<'w' | 'r' | 'b'>('w');
+  const [oppSide, setOppSide] = useState<SideConfig | null>(null);
+  const [customCadence, setCustomCadence] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<'opponent' | 'white' | 'black' | null>(null);
+
   const { settings: s, phase } = p;
   const active = phase === 'running' || phase === 'paused' || phase === 'starting';
-  const missing = (s.white.kind === 'engine' && !s.white.engineId) || (s.black.kind === 'engine' && !s.black.engineId);
+
+  // Pré-sélectionne un adversaire accueillant (Club ~1300 Elo) dès que moteurs & personnalités sont chargés.
+  useEffect(() => {
+    if (oppSide) return;
+    if (p.engines.length === 0) return;
+    const availableDialects = new Set(p.engines.map((e) => e.dialect));
+    const eligible = p.officialPersonalities.filter((m) => availableDialects.has(m.dialect));
+    if (eligible.length > 0) {
+      const starter = [...eligible].sort((a, b) => Math.abs(a.elo - 1300) - Math.abs(b.elo - 1300))[0]!;
+      const eng = p.engines.find((e) => e.dialect === starter.dialect)!;
+      setOppSide({
+        kind: 'engine',
+        engineId: eng.id,
+        personality: starter.fileName,
+        personalityMeta: starter,
+        displayName: starter.name,
+        elo: starter.elo,
+      });
+    } else {
+      const first = p.engines[0]!;
+      setOppSide({
+        kind: 'engine',
+        engineId: first.id,
+        displayName: first.name,
+        ...(first.dialect === 'stockfish' ? { elo: 1500 } : {}),
+      });
+    }
+  }, [oppSide, p.engines, p.officialPersonalities]);
+
+  // Synchronise oppSide si la partie courante a été lancée depuis la Galerie ou Compétition.
+  useEffect(() => {
+    const engineSide = s.white.kind === 'engine' && s.black.kind === 'human'
+      ? s.white
+      : s.black.kind === 'engine' && s.white.kind === 'human'
+        ? s.black
+        : null;
+    if (engineSide && !engineSide.mysteryHidden) {
+      setOppSide(engineSide);
+      setPlayerColor(s.white.kind === 'human' ? 'w' : 'b');
+    }
+  }, [s.white, s.black]);
+
+  const activeCadenceId = CADENCES.find(
+    (c) => c.baseMin === s.baseMin && (c.baseMin === 0 || c.incSec === s.incSec),
+  )?.id ?? 'custom';
+
+  const applyCadence = (baseMin: number, incSec: number, moveTimeMs: number) => {
+    setCustomCadence(false);
+    p.onSettings({ ...s, baseMin, incSec, moveTimeMs });
+  };
+
+  const launchOpponentGame = () => {
+    if (!oppSide) return;
+    const humanColor: 'w' | 'b' = playerColor === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : playerColor;
+    const next: GameSettings = {
+      ...s,
+      white: humanColor === 'w' ? { kind: 'human' } : oppSide,
+      black: humanColor === 'w' ? oppSide : { kind: 'human' },
+    };
+    p.onStart(next, humanColor);
+  };
+
+  const oppEngine = oppSide?.engineId ? p.engines.find((e) => e.id === oppSide.engineId) : undefined;
+  const oppIsRodent = oppEngine?.dialect === 'rodent4' || oppEngine?.dialect === 'rodent5';
+
+  const sideSummary = (side: SideConfig) => {
+    if (side.kind === 'human') return 'Humain';
+    if (side.personalityMeta) return `${side.personalityMeta.name} (${side.personalityMeta.elo})`;
+    const engName = p.engines.find((e) => e.id === side.engineId)?.name ?? 'Moteur';
+    return side.displayName ?? engName;
+  };
+
+  const duelMissing = (s.white.kind === 'engine' && !s.white.engineId) || (s.black.kind === 'engine' && !s.black.engineId);
+
+  const renderCadencePicker = () => (
+    <div>
+      <div className="row between" style={{ marginBottom: 6 }}>
+        <span className="muted small">Cadence</span>
+        <span className="muted small mono">
+          {s.baseMin > 0 ? `${s.baseMin} min + ${s.incSec} s` : `${s.moveTimeMs} ms/coup`}
+        </span>
+      </div>
+      <div className={styles.cadenceGrid}>
+        {CADENCES.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            disabled={active}
+            className={`${styles.cadenceBtn} ${!customCadence && activeCadenceId === c.id ? 'on' : ''}`}
+            onClick={() => applyCadence(c.baseMin, c.incSec, c.moveTimeMs)}
+          >
+            {c.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={active}
+          className={`${styles.cadenceBtn} ${customCadence || activeCadenceId === 'custom' ? 'on' : ''}`}
+          onClick={() => setCustomCadence((v) => !v)}
+        >
+          Personnalisé
+        </button>
+      </div>
+      {(customCadence || activeCadenceId === 'custom') && (
+        <div className="form-grid compact">
+          <label>
+            Minutes
+            <input
+              type="number"
+              min={0}
+              max={180}
+              value={s.baseMin}
+              disabled={active}
+              onChange={(e) => p.onSettings({ ...s, baseMin: Math.max(0, Number(e.target.value)) })}
+            />
+          </label>
+          <label>
+            Incrément (s)
+            <input
+              type="number"
+              min={0}
+              max={60}
+              value={s.incSec}
+              disabled={active || s.baseMin === 0}
+              onChange={(e) => p.onSettings({ ...s, incSec: Math.max(0, Number(e.target.value)) })}
+            />
+          </label>
+          <label>
+            Temps/coup (ms)
+            <input
+              type="number"
+              min={50}
+              step={100}
+              value={s.moveTimeMs}
+              disabled={active || s.baseMin > 0}
+              onChange={(e) => p.onSettings({ ...s, moveTimeMs: Math.max(50, Number(e.target.value)) })}
+            />
+          </label>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <section className="panel" aria-label="Partie">
-      <div className="row between">
-        <h2>Partie</h2>
-        <div className="seg" role="tablist" aria-label="Type de partie">
-          <button role="tab" aria-selected={mode === 'classic'} className={mode === 'classic' ? 'on' : ''} disabled={active} onClick={() => setMode('classic')}>Classique</button>
-          <button role="tab" aria-selected={mode === 'random'} className={mode === 'random' ? 'on' : ''} disabled={active} onClick={() => setMode('random')}>Aléatoire</button>
+    <section className={`panel ${styles.panel}`} aria-label="Nouvelle partie">
+      <div className={styles.head}>
+        <h2>Nouvelle partie</h2>
+        <div className="seg" role="tablist" aria-label="Mode de partie">
+          {([
+            ['opponent', 'Adversaire'],
+            ['mystery', 'Mystère'],
+            ['duel', 'Duel libre'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={mode === id}
+              className={mode === id ? 'on' : ''}
+              disabled={active}
+              onClick={() => setMode(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
-      {mode === 'classic' ? (
+
+      {mode === 'opponent' && (
         <>
-          <SideEditor label="Blancs" side={s.white} engines={p.engines} booksConfig={p.booksConfig} onChange={(white) => p.onSettings({ ...s, white })} />
-          <SideEditor label="Noirs" side={s.black} engines={p.engines} booksConfig={p.booksConfig} onChange={(black) => p.onSettings({ ...s, black })} />
-          {p.engines.length === 0 && <p className="note">Aucun moteur configuré. <button className="link" onClick={p.onOpenEngines}>Ajouter un moteur (Stockfish, Rodent…)</button></p>}
+          {p.engines.length === 0 ? (
+            <div className="note">
+              <span>Aucun moteur UCI configuré.</span>
+              <button type="button" className="link" onClick={p.onOpenEngines}>Ajouter un moteur</button>
+            </div>
+          ) : oppSide && (
+            <div className={styles.oppPreview}>
+              <div className={styles.oppThumb}>
+                {oppSide.personalityMeta ? (
+                  <img src={oppSide.personalityMeta.portraitUrl} alt={oppSide.personalityMeta.name} />
+                ) : (
+                  <Icon name="engine" size={22} />
+                )}
+              </div>
+              <div className={styles.oppMeta}>
+                <div className={styles.oppName}>
+                  {oppSide.personalityMeta ? oppSide.personalityMeta.name : (oppSide.displayName ?? oppEngine?.name ?? 'Moteur')}
+                </div>
+                <div className={styles.oppSub}>
+                  {oppSide.personalityMeta
+                    ? `${oppSide.personalityMeta.epithet} · ${oppSide.personalityMeta.temperament}`
+                    : (oppSide.personality ? oppSide.personality.replace(/\.txt$/i, '') : 'Réglage par défaut')}
+                </div>
+                <div className={styles.oppTags}>
+                  {(oppSide.personalityMeta?.elo ?? oppSide.elo) !== undefined && (
+                    <span className={styles.eloChip}>{oppSide.personalityMeta?.elo ?? oppSide.elo} Elo</span>
+                  )}
+                  {oppSide.personalityMeta && (
+                    <span className="chip">{dialectLabel(oppSide.personalityMeta.dialect)}</span>
+                  )}
+                </div>
+              </div>
+              <div className="row" style={{ flexDirection: 'column', gap: 4 }}>
+                <button type="button" disabled={active} onClick={() => setPickerTarget('opponent')}>
+                  Changer
+                </button>
+                {oppSide.personalityMeta && (
+                  <button
+                    type="button"
+                    className="icon"
+                    onClick={() => p.onInspectMeta(oppSide.personalityMeta!)}
+                    title="Ouvrir la fiche du joueur"
+                  >
+                    <Icon name="info" size={14} /> Fiche
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="row between wrap">
+            <span className="muted small">Je joue les</span>
+            <div className="seg" role="group" aria-label="Ma couleur">
+              {([['w', 'Blancs'], ['r', 'Hasard'], ['b', 'Noirs']] as const).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  className={playerColor === v ? 'on' : ''}
+                  aria-pressed={playerColor === v}
+                  disabled={active}
+                  onClick={() => setPlayerColor(v)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {oppSide && oppIsRodent && p.booksConfig.books.length > 0 && (
+            <label className="field-inline" style={{ width: '100%' }}>
+              <span>Livre</span>
+              <select
+                style={{ flex: 1, maxWidth: 'none' }}
+                disabled={active}
+                value={oppSide.bookPath ?? ''}
+                onChange={(e) => setOppSide({ ...oppSide, bookPath: e.target.value || undefined })}
+              >
+                <option value="">Livre par défaut du moteur</option>
+                <option value="__random__">Livre au hasard ({p.booksConfig.books.length})</option>
+                {p.booksConfig.books.map((b) => (
+                  <option key={b.path} value={b.path}>{b.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {renderCadencePicker()}
+
+          <div className="row wrap">
+            <button
+              type="button"
+              className="primary"
+              style={{ flex: 1 }}
+              disabled={!oppSide || phase === 'starting'}
+              onClick={launchOpponentGame}
+            >
+              <Icon name={active ? 'reset' : 'play'} size={16} />
+              {active ? 'Recommencer' : 'Lancer la partie'}
+            </button>
+          </div>
         </>
-      ) : (
-        <RandomOpponentPanel
-          engines={p.engines} booksConfig={p.booksConfig} random={p.random} onRandom={p.onRandom}
-          phase={phase} onDraw={p.onDraw} onStart={p.onStartRandom} onOpenBooks={p.onOpenBooks}
+      )}
+
+      {mode === 'mystery' && (
+        <>
+          <RandomOpponentPanel
+            engines={p.engines}
+            officialPersonalities={p.officialPersonalities}
+            books={p.booksConfig.books}
+            settings={s}
+            phase={phase}
+            onStart={p.onStart}
+            onInspectMeta={p.onInspectMeta}
+            onOpenEngines={p.onOpenEngines}
+          />
+          {renderCadencePicker()}
+        </>
+      )}
+
+      {mode === 'duel' && (
+        <>
+          {(['white', 'black'] as const).map((sideKey) => {
+            const side = s[sideKey];
+            const label = sideKey === 'white' ? 'Blancs' : 'Noirs';
+            return (
+              <div key={sideKey} className={styles.duelSide}>
+                <div className={styles.duelInfo}>
+                  {side.personalityMeta ? (
+                    <img className={styles.duelThumb} src={side.personalityMeta.portraitUrl} alt="" />
+                  ) : (
+                    <span className={`dot ${sideKey === 'white' ? 'w' : 'b'}`} aria-hidden="true" />
+                  )}
+                  <div className="truncate">
+                    <div className="muted small">{label}</div>
+                    <strong className="truncate">{sideSummary(side)}</strong>
+                  </div>
+                </div>
+                <button type="button" disabled={active} onClick={() => setPickerTarget(sideKey)}>
+                  Choisir
+                </button>
+              </div>
+            );
+          })}
+          {renderCadencePicker()}
+          <button
+            type="button"
+            className="primary"
+            disabled={duelMissing || phase === 'starting'}
+            onClick={() => p.onStart()}
+          >
+            <Icon name={active ? 'reset' : 'play'} size={16} />
+            {active ? 'Recommencer le duel' : 'Lancer le duel'}
+          </button>
+        </>
+      )}
+
+      {pickerTarget && (
+        <PersonalityPickerModal
+          engines={p.engines}
+          officialPersonalities={p.officialPersonalities}
+          duels={p.duels}
+          title={
+            pickerTarget === 'opponent'
+              ? 'Choisir votre adversaire'
+              : pickerTarget === 'white'
+                ? 'Choisir le joueur Blanc'
+                : 'Choisir le joueur Noir'
+          }
+          allowHuman={pickerTarget !== 'opponent'}
+          onOpenEngines={p.onOpenEngines}
+          onSelectSide={(chosen) => {
+            if (pickerTarget === 'opponent') setOppSide(chosen);
+            else if (pickerTarget === 'white') p.onSettings({ ...s, white: chosen });
+            else p.onSettings({ ...s, black: chosen });
+          }}
+          onClose={() => setPickerTarget(null)}
         />
       )}
-      <div className="form-grid compact">
-        <label>Minutes<input type="number" min={0} max={180} value={s.baseMin} onChange={(e) => p.onSettings({ ...s, baseMin: Math.max(0, Number(e.target.value)) })} /></label>
-        <label>Incrément (s)<input type="number" min={0} max={60} value={s.incSec} disabled={s.baseMin === 0} onChange={(e) => p.onSettings({ ...s, incSec: Math.max(0, Number(e.target.value)) })} /></label>
-        <label>Temps/coup (ms)<input type="number" min={50} step={100} value={s.moveTimeMs} disabled={s.baseMin > 0} onChange={(e) => p.onSettings({ ...s, moveTimeMs: Math.max(50, Number(e.target.value)) })} /></label>
-      </div>
-      <p className="muted small">{s.baseMin > 0 ? 'Pendule Fischer.' : 'Pas de pendule : temps fixe par coup pour les moteurs.'}</p>
-      <div className="row wrap">
-        {mode === 'classic' && <button className="primary" onClick={p.onStart} disabled={missing || phase === 'starting'}><Icon name={active ? 'reset' : 'play'} size={16} />{active ? 'Recommencer' : 'Nouvelle partie'}</button>}
-        {(phase === 'running' || phase === 'paused') && <button onClick={p.onPause}><Icon name={phase === 'paused' ? 'play' : 'pause'} size={16} />{phase === 'paused' ? 'Reprendre' : 'Pause'}</button>}
-        {active && <button onClick={p.onStop}><Icon name="stop" size={16} />Arrêter</button>}
-        <button onClick={p.onUndo} disabled={phase === 'starting'}><Icon name="undo" size={16} /> Annuler</button>
-        {phase === 'running' && <button onClick={p.onResign}><Icon name="flag" size={16} />Abandonner</button>}
-      </div>
     </section>
   );
 }

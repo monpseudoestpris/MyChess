@@ -80,6 +80,14 @@ export function statusAt(g: GameState, ply = g.ply): GameStatus {
   return { result: '*', inCheck };
 }
 
+/** Retourne vrai si `side` ne possède plus que son roi seul (impossible de mater au temps). */
+export function hasOnlyKing(fen: string, side: 'w' | 'b'): boolean {
+  const board = fen.split(' ')[0] ?? '';
+  const otherPieces = side === 'w' ? /[QRBNP]/ : /[qrbnp]/;
+  const ownKing = side === 'w' ? 'K' : 'k';
+  return board.includes(ownKing) && !otherPieces.test(board);
+}
+
 /** chess.js ne voit pas l'historique via FEN : on compte les répétitions nous-mêmes. */
 function repetitionCount(g: GameState, ply: number): number {
   const key = (f: string) => f.split(' ').slice(0, 4).join(' ');

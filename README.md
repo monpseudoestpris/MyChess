@@ -1,7 +1,6 @@
 # MyChess
 
-Application web **locale** (Node + React + Three.js) : jouer contre des moteurs UCI, les faire s'affronter,
-analyser, et **éditer visuellement les personnalités** de Rodent IV et V. Affichage 2D ou 3D, plateaux extensibles.
+Application web **locale** (Node + React + Three.js) dans l'univers **Grand Cercle Contemporain** : jouer contre des moteurs UCI, s'entraîner (Bases `.si5`/`.si4`/`.pgn`, Ouvertures, Finales, Problèmes), suivre son **classement Elo fictif** sur une **courbe interactive** avec historique complet rejouable, et affronter **88 personnalités officielles uniques** (**26 Grands Maîtres historiques** embarqués dans Rodent IV/V dont Tal, Fischer, Kasparov, Alekhine, Morphy, Karpov, Anand + **62 Figures du Cercle** incluant **Beth Harmon 12 ans** à 1480 Elo et **Beth Harmon Niveau Max** sans bridage à 3000 MAX) dotées de portraits réalistes, biographies et Elos fixes. Affichage 2D ou 3D animé, flèches d'analyse en relief, plateaux et modèles de pièces extensibles.
 
 ## Démarrage
 
@@ -22,30 +21,27 @@ Options serveur : `tsx src/index.ts --port 3101 --data <dossier>` (par défaut `
 
 ## Brancher vos moteurs
 
-1. Ouvrir **⚙ Moteurs**, saisir le chemin **absolu** du binaire (Stockfish, Rodent IV, Rodent V, autre UCI), choisir le type (auto-détecté au test).
+1. Ouvrir **Moteurs**, saisir le chemin **absolu** du binaire (Stockfish, Rodent IV, Rodent V, autre UCI), choisir le type (auto-détecté au test).
 2. Stockfish : après **Tester**, régler les options par défaut (`Threads`, `Hash`, `UCI_ShowWDL`, `SyzygyPath`…) puis **Enregistrer les options** ; en partie, choisir la force (maximale, `UCI_Elo` ou `Skill Level`).
 3. Rodent V : cocher `alloptions` pour exposer tous les paramètres. Cliquer **Tester** pour voir l'identité et les options.
 4. Le dossier `personalities/` est détecté à côté du binaire (sinon le renseigner, inutile pour Stockfish).
 
 Un moteur de démonstration (coups aléatoires) est fourni : `tools/random-engine.sh`.
 
-## Personnalités
+## Personnalités (Galerie Officielle & Atelier Sur-Mesure)
 
-Atelier **✎ Personnalités** : liste, curseurs groupés, éditeur de fichier `.txt` avec diff, création/duplication.
-Les fichiers sont conservés tels quels (commentaires et lignes inconnues préservés). À la partie, la personnalité est
-appliquée en envoyant ses `setoption` au moteur (options non exposées ignorées et tracées dans la console UCI).
-Rodent IV : l'enregistrement dans le dossier moteur met aussi `basic.ini` à jour.
+- **Galerie Officielle (88)** : **26 Grands Maîtres historiques** issus des personnalités Rodent IV/V (`alekhine.txt`, `tal.txt`, `fischer.txt`, `kasparov.txt`, `morphy.txt`, `karpov.txt`, `anand.txt`, `hector.txt`, `tal_nnue.txt`…) dotés de portraits réalistes (`web/public/portraits/gm/`), et **62 Figures du Cercle** (**31 Rodent IV** dont **Beth Harmon 12 ans** à 1480 Elo + **31 Rodent V** dont **Beth Harmon Niveau Max** sans bridage `UCI_LimitStrength = false` à 3000 MAX), réparties en **5 ligues** (*Initiés & Café* 800–1199, *Cercle & Club* 1200–1599, *Compétiteurs de Tournoi* 1600–1999, *Candidats & Maîtres* 2000–2399, *Grands Maîtres & Élite* 2400–3000 MAX).
+- Chaque fiche inclut portrait `.webp`, surnom, origine, **Elo fixe verrouillé** (`UCI_LimitStrength` + `UCI_Elo`, ou puissance maximale non bridée pour `unboundedStrength`), tempérament, citation, biographie, point faible exploitable, ouvertures favorites, 4 jauges de style et palmarès `V/N/D` (sceau **Vaincu**).
+- **Modes Partie, Animations & Courbe Elo** : sélecteur visuel **Adversaire** (filtrable par collection *Grands Maîtres* / *Le Cercle*), mode **Adversaire Mystère**, **Duel libre**, animations fluides du déplacement des pièces en 2D et 3D (y compris roques et relecture PGN/`.si4`/`.si5`), flèches biseautées/volumétriques en relief, et onglet **Elo & Parties** conservant jusqu'à 200 parties rejouables avec courbe Elo SVG interactive.
+- **Atelier Sur-Mesure** : les 88 fichiers officiels sont protégés en lecture seule ; tout profil peut être dupliqué en 1 clic vers l'Atelier pour éditer librement ses curseurs groupés ou son fichier `.txt`. Pour Rodent V, les profils imposent explicitement `hceWeight` et `nnueWeight` afin que les réglages de style s'expriment pleinement.
 
 ## Ajouter un plateau
 
-Enregistrer un `BoardThemeDefinition` (voir `shared/src/themes.ts`) via `registerBoardTheme()` dans
-`web/src/themes/boardThemes.ts` : il est disponible en 2D et en 3D. De nouvelles pièces 3D (ex. `.glb`) s'ajoutent en
-implémentant `PieceSetProvider` (`web/src/themes/stauntonGeometry3d.ts`).
+Enregistrer un `BoardThemeDefinition` (voir `shared/src/themes.ts`) via `registerBoardTheme()` dans `web/src/themes/boardThemes.ts` : il est disponible en 2D et en 3D (via le menu **Apparence**). De nouvelles pièces 3D (ex. `.glb`) s'ajoutent en implémentant `PieceSetProvider` (`web/src/themes/stauntonGeometry3d.ts`).
 
 ## Sécurité
 
-Serveur lié à `127.0.0.1`, contrôle `Host`/`Origin`, binaires lancés sans shell, commandes UCI assainies,
-fichiers de personnalité confinés (`.txt`/`.ini`, 256 Ko max, pas de traversal ni de symlink sortant).
+Serveur lié à `127.0.0.1`, contrôle `Host`/`Origin`, binaires lancés sans shell, commandes UCI assainies, fichiers de personnalité confinés (`.txt`/`.ini`, 256 Ko max, pas de traversal ni de symlink sortant, personnalités officielles protégées en lecture seule).
 
 ## Vérification
 

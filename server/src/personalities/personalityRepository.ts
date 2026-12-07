@@ -1,14 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { EngineConfig, EngineDialect, PersonalityFileInfo } from '@rcg/shared';
+import { addBasicIniEntry } from '@rcg/shared';
 import { readBoundedText, resolveInRoots, writeBoundedText } from '../security/pathGuard';
-import { addBasicIniEntry } from "@rcg/shared";
+import { getOfficialByFileName, getOfficialSpecByFileName, listOfficialByDialect, renderOfficialPersonalityFile } from './officialRegistry';
 
 export interface PersonalityRoots {
   /** Dossier personalities/ du moteur (peut être absent) */
   engineDir?: string;
   /** Dossier data/personalities/ de l'application */
   appDir: string;
+  /** Dialecte du moteur pour enrichir les personnalités officielles */
+  dialect?: EngineDialect;
 }
 
 export class PersonalityRepository {
@@ -22,19 +25,50 @@ export class PersonalityRepository {
 
   list(): PersonalityFileInfo[] {
     const out: PersonalityFileInfo[] = [];
+    const seen = new Set<string>();
     const scan = (dir: string | undefined, origin: 'engine' | 'app') => {
       if (!dir || !fs.existsSync(dir)) return;
       for (const f of fs.readdirSync(dir)) {
-        if (/\.txt$/i.test(f)) out.push({ fileName: f, origin });
+        if (!/\.txt$/i.test(f)) continue;
+        const key = f.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const meta = this.roots.dialect ? getOfficialByFileName(this.roots.dialect, f) : undefined;
+        out.push(meta ? { fileName: f, origin, official: true, meta } : { fileName: f, origin });
       }
     };
     scan(this.roots.engineDir, 'engine');
     scan(this.roots.appDir, 'app');
-    return out;
+    if (this.roots.dialect === 'rodent4' || this.roots.dialect === 'rodent5') {
+      for (const meta of listOfficialByDialect(this.roots.dialect)) {
+        const key = meta.fileName.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          fileName: meta.fileName,
+          origin: meta.collection === 'grandmaster' ? 'engine' : 'app',
+          official: true,
+          meta,
+        });
+      }
+    }
+    return out.sort((a, b) => {
+      if (a.meta && b.meta) return a.meta.elo - b.meta.elo;
+      if (a.meta) return -1;
+      if (b.meta) return 1;
+      return a.fileName.localeCompare(b.fileName, 'fr');
+    });
   }
 
   read(fileName: string): string {
-    return readBoundedText(resolveInRoots(this.allRoots(), fileName, true));
+    try {
+      return readBoundedText(resolveInRoots(this.allRoots(), fileName, true));
+    } catch (err) {
+      // Garantit le fonctionnement des personnalités officielles même avec un --data vierge.
+      const spec = this.roots.dialect ? getOfficialSpecByFileName(this.roots.dialect, path.basename(fileName)) : undefined;
+      if (spec) return renderOfficialPersonalityFile(spec);
+      throw err;
+    }
   }
 
   /** Écrit dans la racine demandée ; l'écriture dans le dossier moteur est explicite. */
@@ -68,6 +102,7 @@ export function createEnginePersonalityRepo(appPersonalitiesDir: string, cfg: En
   return new PersonalityRepository({
     ...(engineDir ? { engineDir } : {}),
     appDir: path.join(appPersonalitiesDir, cfg.dialect),
+    dialect: cfg.dialect,
   });
 }
 

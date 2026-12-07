@@ -1,0 +1,153 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { MAX_REVIEW_PLIES, type EngineConfig, type ServerMessage } from '@rcg/shared';
+import { GameReviewer } from '../src/analysis/gameReviewer';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const fakeEnginePath = path.join(here, 'fakeUciEngine.mjs');
+
+const FAKE_CONFIG: EngineConfig = {
+  id: 'fake-sf',
+  name: 'FakeStockfish',
+  binaryPath: process.execPath,
+  args: [fakeEnginePath],
+  dialect: 'stockfish',
+};
+
+function waitForDone(messages: ServerMessage[], reviewId: string): Promise<Extract<ServerMessage, { type: 'review.done' | 'review.error' }>> {
+  return new Promise((resolve) => {
+    const check = () => {
+      const found = messages.find(
+        (m): m is Extract<ServerMessage, { type: 'review.done' | 'review.error' }> =>
+          (m.type === 'review.done' || m.type === 'review.error') && m.reviewId === reviewId,
+      );
+      if (found) resolve(found);
+      else setTimeout(check, 10);
+    };
+    check();
+  });
+}
+
+describe('GameReviewer', () => {
+  it('analyse chaque demi-coup séquentiellement et émet review.started, review.ply et review.done', async () => {
+    const messages: ServerMessage[] = [];
+    const reviewer = new GameReviewer(
+      (id) => (id === FAKE_CONFIG.id ? FAKE_CONFIG : undefined),
+      (m) => messages.push(m),
+      { skipExecCheck: true },
+    );
+
+    await reviewer.start({
+      reviewId: 'rev-1',
+      engineId: FAKE_CONFIG.id,
+      startFen: 'startpos',
+      moves: ['e2e4', 'e7e5', 'g1f3', 'b8c6'],
+      preset: 'fast',
+    });
+
+    const done = await waitForDone(messages, 'rev-1');
+    expect(done).toEqual({
+      type: 'review.done',
+      reviewId: 'rev-1',
+      cancelled: false,
+      completed: 5,
+      total: 5,
+    });
+
+    const started = messages.find((m) => m.type === 'review.started');
+    expect(started).toEqual({
+      type: 'review.started',
+      reviewId: 'rev-1',
+      engineName: 'FakeEngine 1.0',
+      totalPlies: 5,
+      preset: 'fast',
+    });
+
+    const plies = messages.filter((m): m is Extract<ServerMessage, { type: 'review.ply' }> => m.type === 'review.ply');
+    expect(plies).toHaveLength(5);
+    expect(plies.map((p) => p.plyEval.turn)).toEqual(['w', 'b', 'w', 'b', 'w']);
+    expect(plies[0]?.plyEval.bestMove).toBe('e2e4');
+    expect(plies[0]?.plyEval.score).toEqual({ kind: 'cp', value: 20 });
+
+    await reviewer.dispose();
+  });
+
+  it('annule une analyse en cours immédiatement via stop()', async () => {
+    const messages: ServerMessage[] = [];
+    const reviewer = new GameReviewer(
+      (id) => (id === FAKE_CONFIG.id ? FAKE_CONFIG : undefined),
+      (m) => messages.push(m),
+      { skipExecCheck: true },
+    );
+
+    const manyMoves = Array.from({ length: 24 }, (_, i) => (i % 2 === 0 ? 'g1f3' : 'g8f6'));
+    await reviewer.start({
+      reviewId: 'rev-cancel',
+      engineId: FAKE_CONFIG.id,
+      startFen: 'startpos',
+      moves: manyMoves,
+      preset: 'fast',
+    });
+
+    await new Promise<void>((resolve) => {
+      const poll = () => {
+        if (messages.some((m) => m.type === 'review.ply')) resolve();
+        else setTimeout(poll, 10);
+      };
+      poll();
+    });
+
+    await reviewer.stop('rev-cancel');
+    const done = await waitForDone(messages, 'rev-cancel');
+    expect(done.type).toBe('review.done');
+    if (done.type === 'review.done') {
+      expect(done.cancelled).toBe(true);
+      expect(done.completed).toBeLessThan(25);
+    }
+
+    await reviewer.dispose();
+  });
+
+  it('rejette moteur inconnu, coup illégal, FEN invalide ou dépassement de taille', async () => {
+    const messages: ServerMessage[] = [];
+    const reviewer = new GameReviewer(
+      (id) => (id === FAKE_CONFIG.id ? FAKE_CONFIG : undefined),
+      (m) => messages.push(m),
+      { skipExecCheck: true },
+    );
+
+    await reviewer.start({
+      reviewId: 'bad-engine',
+      engineId: 'missing',
+      startFen: 'startpos',
+      moves: [],
+      preset: 'balanced',
+    });
+    await reviewer.start({
+      reviewId: 'bad-move',
+      engineId: FAKE_CONFIG.id,
+      startFen: 'startpos',
+      moves: ['e2e4\nquit'],
+      preset: 'balanced',
+    });
+    await reviewer.start({
+      reviewId: 'bad-fen',
+      engineId: FAKE_CONFIG.id,
+      startFen: 'invalid fen',
+      moves: [],
+      preset: 'balanced',
+    });
+    await reviewer.start({
+      reviewId: 'too-many',
+      engineId: FAKE_CONFIG.id,
+      startFen: 'startpos',
+      moves: Array.from({ length: MAX_REVIEW_PLIES + 1 }, () => 'e2e4'),
+      preset: 'balanced',
+    });
+
+    const errors = messages.filter((m): m is Extract<ServerMessage, { type: 'review.error' }> => m.type === 'review.error');
+    expect(errors.map((e) => e.reviewId)).toEqual(['bad-engine', 'bad-move', 'bad-fen', 'too-many']);
+    await reviewer.dispose();
+  });
+});

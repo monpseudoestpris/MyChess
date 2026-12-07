@@ -1,16 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { GameDbInfo, GameFilter, GamePage, GameSummary, LoadedGame, RawMoveNode } from '@rcg/shared';
+import type { GameDbInfo, GameFilter, GamePage, GameSummary, LoadedGame, PlayerIndexPage, PlayerIndexQuery, RawMoveNode } from '@rcg/shared';
 import { PathGuardError } from '../security/pathGuard';
 import {
   assertDatabaseFile,
+  buildSortedPlayerIndex,
   hasActiveFilter,
   matchesGameSummary,
   normalizePagination,
   normalizeResult,
   parseElo,
   parseYear,
+  queryPlayerIndex,
   type GameDatabaseReader,
+  type IndexedPlayer,
 } from './databaseCommon';
 
 const CHUNK_SIZE = 1024 * 1024; // 1 Mo
@@ -26,6 +29,7 @@ interface PgnIndexEntry {
   offset: number;
   length: number;
   summary: GameSummary;
+  endsInMate: boolean;
 }
 
 function unescapePgnTag(raw: string): string {
@@ -58,7 +62,10 @@ function buildSummaryFromHeaders(index: number, h: Record<string, string>, plyCo
 }
 
 /** Estime rapidement le nombre de demi-coups de la ligne principale dans une ligne de movetext. */
-function countLinePlies(line: string, state: { inBrace: boolean; ravDepth: number; hasComments: boolean; hasVariations: boolean }): number {
+function countLinePlies(
+  line: string,
+  state: { inBrace: boolean; ravDepth: number; hasComments: boolean; hasVariations: boolean; lastMove?: string },
+): number {
   let count = 0;
   let i = 0;
   while (i < line.length) {
@@ -86,6 +93,7 @@ function countLinePlies(line: string, state: { inBrace: boolean; ravDepth: numbe
       const afterDot = tok.includes('.') ? tok.slice(tok.lastIndexOf('.') + 1) : tok;
       if (afterDot && afterDot !== '1-0' && afterDot !== '0-1' && afterDot !== '1/2-1/2' && afterDot !== '*') {
         count++;
+        state.lastMove = afterDot;
       }
     }
   }
@@ -273,6 +281,7 @@ export class PgnReader implements GameDatabaseReader {
   private readonly sizeBytes: number;
   private fd: number | null;
   private readonly entries: PgnIndexEntry[];
+  private playerIndex: IndexedPlayer[] | null = null;
 
   constructor(filePath: string) {
     const checked = assertDatabaseFile(filePath);
@@ -296,21 +305,27 @@ export class PgnReader implements GameDatabaseReader {
     let inBody = false;
     let currentHeaders: Record<string, string> = {};
     let plyCount = 0;
-    let bodyState = { inBrace: false, ravDepth: 0, hasComments: false, hasVariations: false };
+    let bodyState: { inBrace: boolean; ravDepth: number; hasComments: boolean; hasVariations: boolean; lastMove?: string } = {
+      inBrace: false, ravDepth: 0, hasComments: false, hasVariations: false,
+    };
 
     const flushGame = (endOffset: number) => {
       if (gameStartOffset < 0 || endOffset <= gameStartOffset) return;
       if (entries.length >= MAX_INDEXED_GAMES) return;
+      const summary = buildSummaryFromHeaders(
+        entries.length,
+        currentHeaders,
+        plyCount,
+        bodyState.hasComments,
+        bodyState.hasVariations,
+      );
+      const lastClean = bodyState.lastMove?.replace(/[!?]+$/, '') ?? '';
+      const endsInMate = lastClean.endsWith('#') && (summary.result === '1-0' || summary.result === '0-1');
       entries.push({
         offset: gameStartOffset,
         length: endOffset - gameStartOffset,
-        summary: buildSummaryFromHeaders(
-          entries.length,
-          currentHeaders,
-          plyCount,
-          bodyState.hasComments,
-          bodyState.hasVariations,
-        ),
+        summary,
+        endsInMate,
       });
       gameStartOffset = -1;
       inBody = false;
@@ -392,6 +407,7 @@ export class PgnReader implements GameDatabaseReader {
     const items: GameSummary[] = [];
     let matches = 0;
     for (const entry of this.entries) {
+      if (filter.endsInMate && !entry.endsInMate) continue;
       if (!matchesGameSummary(entry.summary, filter)) continue;
       if (matches >= offset && items.length < pageSize) {
         items.push(entry.summary);
@@ -431,11 +447,28 @@ export class PgnReader implements GameDatabaseReader {
     let chosen: GameSummary | null = null;
     let count = 0;
     for (const entry of this.entries) {
+      if (filter.endsInMate && !entry.endsInMate) continue;
       if (!matchesGameSummary(entry.summary, filter)) continue;
       count++;
       if (rng() * count < 1) chosen = entry.summary;
     }
     return chosen;
+  }
+
+  listPlayers(query: PlayerIndexQuery): PlayerIndexPage {
+    if (!this.playerIndex) {
+      const counts = new Map<string, number>();
+      for (const e of this.entries) {
+        const w = e.summary.white.trim();
+        const b = e.summary.black.trim();
+        if (w && w !== '?') counts.set(w, (counts.get(w) ?? 0) + 1);
+        if (b && b !== '?' && b !== w) counts.set(b, (counts.get(b) ?? 0) + 1);
+      }
+      this.playerIndex = buildSortedPlayerIndex(
+        Array.from(counts, ([name, games]) => ({ name, games })),
+      );
+    }
+    return queryPlayerIndex(this.playerIndex, query);
   }
 
   close(): void {

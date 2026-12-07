@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientMessage, ServerMessage } from '@rcg/shared';
 import { EngineOrchestrator } from '../match/engineOrchestrator';
+import { GameReviewer } from '../analysis/gameReviewer';
 import type { EngineStore } from '../storage/engineStore';
 import { isLocalRequest } from '../routes/apiRouter';
 import { createEnginePersonalityRepo } from '../personalities/personalityRepository';
@@ -23,19 +24,32 @@ export function attachWebSocket(server: Server, store: EngineStore, appPersonali
       for (const l of parsePersonality(repo.read(file)).lines) if (l.kind === 'option') out.push([l.name, l.value]);
       return out;
     });
-    // Sérialise les messages d'une connexion pour préserver l'ordre
+    const reviewer = new GameReviewer((id) => store.get(id), send);
+    // Sérialise les messages de partie pour préserver l'ordre ; les contrôles de bilan
+    // restent hors file bloquante pour permettre une annulation immédiate (`review.stop`).
     let chain: Promise<void> = Promise.resolve();
     ws.on('message', (data) => {
+      let msg: ClientMessage;
+      try { msg = JSON.parse(data.toString()) as ClientMessage; } catch { return; }
+      if (msg.type === 'review.start') {
+        void reviewer.start(msg);
+        return;
+      }
+      if (msg.type === 'review.stop') {
+        void reviewer.stop(msg.reviewId);
+        return;
+      }
       chain = chain.then(async () => {
-        let msg: ClientMessage;
-        try { msg = JSON.parse(data.toString()) as ClientMessage; } catch { return; }
         try { await orch.handle(msg); } catch (e) {
           const role = 'role' in msg ? msg.role : 'analyzer';
           send({ type: 'engine.error', role, message: e instanceof Error ? e.message : 'Erreur' });
         }
       });
     });
-    ws.on('close', () => { void orch.dispose(); });
+    ws.on('close', () => {
+      void orch.dispose();
+      void reviewer.dispose();
+    });
   });
   return wss;
 }

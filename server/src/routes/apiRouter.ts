@@ -7,9 +7,13 @@ import { EngineStore, detectDialect } from '../storage/engineStore';
 import { ProfileStore } from '../storage/profileStore';
 import { PuzzleStore } from '../storage/puzzleStore';
 import { BookStore } from '../storage/bookStore';
+import { GameDbStore } from '../storage/gameDbStore';
 import { PuzzleDatabase } from '../puzzles/puzzleDatabase';
+import { GameDatabaseService } from '../databases/gameDatabaseService';
+import { createDatabaseRouter } from './databaseRoutes';
 import { proposeOpponent } from '../competition/matchmaker';
 import { createEnginePersonalityRepo, type PersonalityRepository } from '../personalities/personalityRepository';
+import { OFFICIAL_PERSONALITIES, getOfficialById, isOfficialFileName } from '../personalities/officialRegistry';
 import { PathGuardError } from '../security/pathGuard';
 import { UciEngineProcess } from '../uci/uciProcess';
 import { RODENT_CATALOG } from '../personalities/rodentCatalog';
@@ -70,6 +74,8 @@ export function createApiRouter(
   puzzleStore: PuzzleStore = new PuzzleStore(path.join(path.dirname(appPersonalitiesDir), 'puzzles.json')),
   puzzleDb: PuzzleDatabase = new PuzzleDatabase(),
   bookStore: BookStore = new BookStore(path.join(path.dirname(appPersonalitiesDir), 'books.json')),
+  gameDbStore: GameDbStore = new GameDbStore(path.join(path.dirname(appPersonalitiesDir), 'databases.json')),
+  gameDbService: GameDatabaseService = new GameDatabaseService(),
 ): Router {
   const r = express.Router();
   r.use(express.json({ limit: '300kb' }));
@@ -144,24 +150,37 @@ export function createApiRouter(
     res.json(RODENT_CATALOG.filter((c) => (c.dialects as string[]).includes(req.params.dialect as string)));
   });
 
+  r.get('/personalities/official', (req, res) => {
+    const dialect = typeof req.query.dialect === 'string' ? req.query.dialect : null;
+    res.json(dialect ? OFFICIAL_PERSONALITIES.filter((p) => p.dialect === dialect) : OFFICIAL_PERSONALITIES);
+  });
+
   r.get('/engines/:id/personalities', (req, res) => { res.json(repoFor(req.params.id as string).repo.list()); });
   r.get('/engines/:id/personalities/:file', (req, res) => {
     res.json({ content: repoFor(req.params.id as string).repo.read(req.params.file as string) });
   });
   r.put('/engines/:id/personalities/:file', (req, res) => {
+    const file = req.params.file as string;
+    if (isOfficialFileName(file)) {
+      throw new PathGuardError('Personnalité officielle protégée en lecture seule (dupliquez-la pour la modifier)');
+    }
     const b = req.body as { content?: unknown; target?: unknown; registerBasicIni?: unknown; displayName?: unknown };
     const target = b.target === 'engine' ? 'engine' : 'app';
     const { repo, cfg } = repoFor(req.params.id as string);
     if (typeof b.content !== 'string') throw new PathGuardError('Champ invalide : content');
-    repo.write(req.params.file as string, b.content, target);
+    repo.write(file, b.content, target);
     if (b.registerBasicIni && target === 'engine' && cfg.dialect === 'rodent4') {
-      repo.registerInBasicIni(str(b.displayName ?? req.params.file, 'displayName'), req.params.file as string);
+      repo.registerInBasicIni(str(b.displayName ?? file, 'displayName'), file);
     }
     res.status(204).end();
   });
   r.delete('/engines/:id/personalities/:file', (req, res) => {
+    const file = req.params.file as string;
+    if (isOfficialFileName(file)) {
+      throw new PathGuardError('Personnalité officielle protégée contre la suppression');
+    }
     const target = req.query.target === 'engine' ? 'engine' : 'app';
-    repoFor(req.params.id as string).repo.remove(req.params.file as string, target);
+    repoFor(req.params.id as string).repo.remove(file, target);
     res.status(204).end();
   });
 
@@ -221,6 +240,7 @@ export function createApiRouter(
     const b = req.body as {
       opponentName?: unknown; opponentElo?: unknown; engineId?: unknown;
       personality?: unknown; playerColor?: unknown; result?: unknown; outcome?: unknown;
+      mode?: unknown; movesCount?: unknown; openingName?: unknown; pgn?: unknown;
     };
     const outcome = b.outcome;
     if (outcome !== 'win' && outcome !== 'draw' && outcome !== 'loss') {
@@ -232,6 +252,21 @@ export function createApiRouter(
     if (!result) throw new PathGuardError('Champ invalide : result');
     const opponentElo = Number(b.opponentElo);
     if (!Number.isFinite(opponentElo)) throw new PathGuardError('Champ invalide : opponentElo');
+    const mode = b.mode === undefined
+      ? undefined
+      : (b.mode === 'standard' || b.mode === 'mystery' || b.mode === 'competition' ? b.mode : null);
+    if (mode === null) throw new PathGuardError('Champ invalide : mode');
+    const movesCount = b.movesCount === undefined ? undefined : Number(b.movesCount);
+    if (movesCount !== undefined && (!Number.isFinite(movesCount) || movesCount < 0)) {
+      throw new PathGuardError('Champ invalide : movesCount');
+    }
+    if (b.pgn !== undefined && (typeof b.pgn !== 'string' || b.pgn.length > 16_384)) {
+      throw new PathGuardError('Champ invalide ou trop volumineux : pgn');
+    }
+    const openingName = typeof b.openingName === 'string' && b.openingName.trim()
+      ? b.openingName.trim().slice(0, 120)
+      : undefined;
+    const pgn = typeof b.pgn === 'string' && b.pgn.trim() ? b.pgn : undefined;
     const payload = profileStore.recordMatch({
       opponentName: str(b.opponentName, 'opponentName'),
       opponentElo: Math.round(opponentElo),
@@ -240,8 +275,22 @@ export function createApiRouter(
       playerColor,
       result,
       outcome,
+      ...(mode ? { mode } : {}),
+      ...(movesCount !== undefined ? { movesCount: Math.round(movesCount) } : {}),
+      ...(openingName ? { openingName } : {}),
+      ...(pgn ? { pgn } : {}),
     });
     res.json(payload);
+  });
+
+  r.post('/profile/duel', (req, res) => {
+    const b = req.body as { personalityId?: unknown; outcome?: unknown };
+    const personalityId = str(b.personalityId, 'personalityId');
+    if (!getOfficialById(personalityId)) throw new PathGuardError('Personnalité officielle inconnue');
+    if (b.outcome !== 'win' && b.outcome !== 'draw' && b.outcome !== 'loss') {
+      throw new PathGuardError('Champ invalide : outcome');
+    }
+    res.json(profileStore.recordPersonalityDuel(personalityId, b.outcome));
   });
 
   /** Charge paresseusement la base persistée si elle existe encore sur disque. */
@@ -327,6 +376,16 @@ export function createApiRouter(
     res.json(payload);
   });
 
+  r.post('/profile/duel', (req, res) => {
+    const b = req.body as { personalityId?: unknown; outcome?: unknown };
+    const personalityId = str(b.personalityId, 'personalityId');
+    if (!getOfficialById(personalityId)) throw new PathGuardError('Personnalité officielle inconnue');
+    if (b.outcome !== 'win' && b.outcome !== 'draw' && b.outcome !== 'loss') {
+      throw new PathGuardError('Champ invalide : outcome');
+    }
+    res.json(profileStore.recordPersonalityDuel(personalityId, b.outcome));
+  });
+
   r.put('/puzzles/progress', (req, res) => {
     const b = req.body as { rating?: unknown; resetStats?: unknown };
     const updated = puzzleStore.update({
@@ -348,6 +407,8 @@ export function createApiRouter(
     const updated = bookStore.setDir(b.dir ?? null);
     res.json(updated);
   });
+
+  r.use('/databases', createDatabaseRouter(gameDbService, gameDbStore));
 
   r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = err instanceof Error ? err.message : 'Erreur';

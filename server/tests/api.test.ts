@@ -256,4 +256,58 @@ describe('API + WS', () => {
 
     fs.rmSync(tmp, { recursive: true, force: true });
   });
+  it('expose les 120 personnalités officielles en lecture seule, injecte UCI_Elo et respecte unboundedStrength', async () => {
+    const all = await (await fetch(`http://${base}/api/personalities/official`)).json() as Array<{ id: string; fileName: string; dialect: string }>;
+    expect(all).toHaveLength(120);
+    const r4Only = await (await fetch(`http://${base}/api/personalities/official?dialect=rodent4`)).json() as Array<{ dialect: string }>;
+    expect(r4Only).toHaveLength(69);
+
+    const putCeleb = await fetch(`http://${base}/api/engines/${'missing'}/personalities/hist-napoleon.txt`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'hack', target: 'app' }),
+    });
+    expect(putCeleb.status).toBe(400);
+
+    const eng = await (await post('/engines', { name: 'R4-lock', binaryPath: wrapper, dialect: 'rodent4' })).json() as { id: string };
+    const eng5 = await (await post('/engines', { name: 'R5-max', binaryPath: wrapper, dialect: 'rodent5' })).json() as { id: string };
+    const putProtected = await fetch(`http://${base}/api/engines/${eng.id}/personalities/r4-01-marcel-lombard.txt`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'hack', target: 'app' }),
+    });
+    expect(putProtected.status).toBe(400);
+    const delProtected = await fetch(`http://${base}/api/engines/${eng.id}/personalities/r4-01-marcel-lombard.txt?target=app`, {
+      method: 'DELETE',
+    });
+    expect(delProtected.status).toBe(400);
+
+    const ws = new WebSocket(`ws://${base}/ws`);
+    const logs: string[] = [];
+    let readyCount = 0;
+    ws.on('message', (d) => {
+      const m = JSON.parse(d.toString()) as ServerMessage;
+      if (m.type === 'engine.log') logs.push(m.line);
+      if (m.type === 'engine.ready') readyCount += 1;
+    });
+    await new Promise((r) => ws.once('open', r));
+    ws.send(JSON.stringify({ type: 'engine.start', role: 'white', engineId: eng.id, options: {}, targetElo: 1450 }));
+    for (let i = 0; i < 100 && readyCount < 1; i++) await new Promise((r) => setTimeout(r, 30));
+    expect(logs).toContain('setoption name UCI_LimitStrength value true');
+    expect(logs).toContain('setoption name UCI_Elo value 1450');
+
+    logs.length = 0;
+    ws.send(JSON.stringify({
+      type: 'engine.start',
+      role: 'black',
+      engineId: eng5.id,
+      personality: 'r5-31-beth-harmon-max.txt',
+      options: {},
+      targetElo: 1450,
+    }));
+    for (let i = 0; i < 100 && readyCount < 2; i++) await new Promise((r) => setTimeout(r, 30));
+    ws.close();
+    expect(logs).toContain('setoption name UCI_LimitStrength value false');
+    expect(logs.some((l) => l.startsWith('setoption name UCI_Elo value'))).toBe(false);
+  });
 });

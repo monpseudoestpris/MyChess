@@ -8,6 +8,11 @@ import {
   PIXEL_RETRO_SET,
   TOURNAMENT_MERIDA_SET,
 } from './pieceModels2dSets';
+import {
+  GRAND_CERCLE_LUXE_SET,
+  IMPERIAL_REGENCE_SET,
+  VENETIAN_BAROQUE_SET,
+} from './pieceModels2dLuxurySets';
 
 export interface PieceSprite2dGeometry {
   paths: string[];
@@ -50,6 +55,24 @@ const MODELS_2D: readonly PieceModel2dDefinition[] = [
     name: 'Staunton classique',
     description: 'Silhouettes Staunton dérivées des profils de révolution 3D.',
     getGeometry: getStauntonClassicGeometry,
+  },
+  {
+    id: 'imperial-regence',
+    name: 'Régence Impériale',
+    description: 'Haute joaillerie parisienne, collerettes moulurées et couronnes perlées.',
+    getGeometry: (t) => IMPERIAL_REGENCE_SET[t],
+  },
+  {
+    id: 'grand-cercle-luxe',
+    name: 'Grand Cercle (Orfèvrerie)',
+    description: 'Luxe contemporain architectural, socles à gradins et facettes incrustées.',
+    getGeometry: (t) => GRAND_CERCLE_LUXE_SET[t],
+  },
+  {
+    id: 'venetian-baroque',
+    name: 'Vénitien Baroque',
+    description: 'Amphores baroques, créneaux vénitiens, mitre cathédrale et croix impériale.',
+    getGeometry: (t) => VENETIAN_BAROQUE_SET[t],
   },
   {
     id: 'tournament-merida',
