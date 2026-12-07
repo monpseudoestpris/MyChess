@@ -280,6 +280,66 @@ const elvishMetal: PieceStyleDefinition = {
   },
 };
 
+const romanGoldTerracotta: PieceStyleDefinition = {
+  id: 'roman-gold-terracotta',
+  name: 'Or Impérial & Terre Cuite',
+  description: 'Or métallique impérial contre terre cuite romaine satinée (style Acropole).',
+  palette2d: {
+    whiteGradient: ['#fff1b8', '#dfb446', '#916a14'],
+    blackGradient: ['#c96a4c', '#9b3d26', '#4f1b0e'],
+    whiteStroke: '#4d3507',
+    blackStroke: '#2b0d06',
+    whiteAccent: '#4d3507',
+    blackAccent: '#f2c4a8',
+    strokeWidth: 0.015,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'metal', base: '#dfb446', accent: '#9e7418', roughness: 0.24, metalness: 0.88 },
+    blackPieceMaterial: { kind: 'slate', base: '#9b3d26', accent: '#5e2012', roughness: 0.56, metalness: 0.14 },
+  },
+};
+
+const medievalBronzeIron: PieceStyleDefinition = {
+  id: 'medieval-bronze-iron',
+  name: 'Bronze Antique & Acier Sombre',
+  description: 'Bronze patiné chaud contre fer forgé & acier bleui (style Citadelle Médiévale).',
+  palette2d: {
+    whiteGradient: ['#d8be98', '#9c7a54', '#4e371e'],
+    blackGradient: ['#6e7885', '#3b424c', '#15191f'],
+    whiteStroke: '#382613',
+    blackStroke: '#0d1014',
+    whiteAccent: '#382613',
+    blackAccent: '#b8c3d1',
+    strokeWidth: 0.015,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'metal', base: '#9c7a54', accent: '#5c4228', roughness: 0.34, metalness: 0.82 },
+    blackPieceMaterial: { kind: 'metal', base: '#3b424c', accent: '#181c22', roughness: 0.30, metalness: 0.86 },
+  },
+};
+
+const lotrIvoryObsidian: PieceStyleDefinition = {
+  id: 'lotr-ivory-obsidian',
+  name: 'Ivoire du Gondor & Obsidienne',
+  description: 'Ivoire doré sculpté de Minas Tirith contre obsidienne noire du Mordor.',
+  palette2d: {
+    whiteGradient: ['#fff2cc', '#dfc28a', '#9c793e'],
+    blackGradient: ['#4a4850', '#232227', '#09090b'],
+    whiteStroke: '#573f16',
+    blackStroke: '#050507',
+    whiteAccent: '#573f16',
+    blackAccent: '#e09124',
+    strokeWidth: 0.015,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'marble', base: '#dfc28a', accent: '#a68246', roughness: 0.40, metalness: 0.16 },
+    blackPieceMaterial: { kind: 'metal', base: '#26262a', accent: '#0d0d10', roughness: 0.24, metalness: 0.82 },
+  },
+};
+
 const registry = new Map<string, PieceStyleDefinition>();
 
 export const DEFAULT_PIECE_STYLE_ID = 'classic-ivory';
@@ -312,4 +372,7 @@ export function getPieceStyle(id?: string): PieceStyleDefinition {
   greekBasalt,
   bloodBowlWaaagh,
   elvishMetal,
+  romanGoldTerracotta,
+  medievalBronzeIron,
+  lotrIvoryObsidian,
 ].forEach(registerPieceStyle);

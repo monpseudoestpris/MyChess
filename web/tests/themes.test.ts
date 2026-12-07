@@ -6,9 +6,9 @@ import { DEFAULT_PIECE_MODEL_ID, getPieceModel, listPieceModels } from '../src/t
 import { DEFAULT_PIECE_MODEL_2D_ID, getPieceModel2d, listPieceModels2d } from '../src/themes/pieceModels2d';
 
 describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
-  it('expose 11 thèmes d’échiquiers distincts (dont Dusk Mirror & Midnight Silver) avec fallback sûr', () => {
+  it('expose 15 thèmes d’échiquiers distincts (dont Dusk Mirror, Midnight Silver, Acropole, Citadelle, Terre du Milieu & Bureau d’Étude) avec fallback sûr', () => {
     const themes = listBoardThemes();
-    expect(themes.length).toBeGreaterThanOrEqual(11);
+    expect(themes.length).toBeGreaterThanOrEqual(15);
     const ids = new Set(themes.map((t) => t.id));
     expect(ids.size).toBe(themes.length);
     for (const t of themes) {
@@ -20,6 +20,10 @@ describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
     }
     expect(getBoardTheme('dusk-mirror').scene3d.customBoard3d).toBe('dusk-mirror');
     expect(getBoardTheme('midnight-silver').scene3d.customBoard3d).toBe('midnight-silver');
+    expect(getBoardTheme('acropolis-roman').scene3d.customBoard3d).toBe('acropolis-roman');
+    expect(getBoardTheme('medieval-fortress').scene3d.customBoard3d).toBe('medieval-fortress');
+    expect(getBoardTheme('middle-earth-mordor').scene3d.customBoard3d).toBe('middle-earth-mordor');
+    expect(getBoardTheme('study-desk').scene3d.customBoard3d).toBe('study-desk');
     expect(getBoardTheme('inconnu').id).toBe('walnut-maple');
   });
 
@@ -39,9 +43,9 @@ describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
     expect(getPieceStyle(undefined).id).toBe(DEFAULT_PIECE_STYLE_ID);
   });
 
-  it('expose 10 modèles 3D de pièces (Staunton, Grec, Blood Bowl, Filigrane, ibra-kdbra, CIS-Ajay, Morph Chess) avec jeux de couleurs distincts', () => {
+  it('expose 13 modèles 3D de pièces (Staunton, Grec, Romain, Médiéval, Terre du Milieu, Blood Bowl, Filigrane, ibra-kdbra, CIS-Ajay, Morph Chess) avec jeux de couleurs distincts', () => {
     const models = listPieceModels();
-    expect(models.length).toBe(10);
+    expect(models.length).toBe(13);
     const ids = new Set(models.map((m) => m.id));
     expect(ids.size).toBe(models.length);
     const defaultStyles = new Set(models.map((m) => m.defaultPieceStyleId));
@@ -50,6 +54,9 @@ describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
       expect(getPieceStyle(m.defaultPieceStyleId).id).toBe(m.defaultPieceStyleId);
     }
     expect(getPieceModel('procedural-greek').defaultPieceStyleId).toBe('greek-basalt');
+    expect(getPieceModel('procedural-roman').defaultPieceStyleId).toBe('roman-gold-terracotta');
+    expect(getPieceModel('procedural-medieval').defaultPieceStyleId).toBe('medieval-bronze-iron');
+    expect(getPieceModel('procedural-lotr').defaultPieceStyleId).toBe('lotr-ivory-obsidian');
     expect(getPieceModel('procedural-bloodbowl').defaultPieceStyleId).toBe('bloodbowl-waaagh');
     expect(getPieceModel('procedural-filigree').defaultPieceStyleId).toBe('elvish-metal');
     expect(getPieceModel('morph-ruby').usesOwnMaterials).toBe(true);

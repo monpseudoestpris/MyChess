@@ -7,6 +7,10 @@ import { ProceduralStauntonProvider, type PieceSetProvider } from '../../themes/
 import { createPieceSetProvider } from '../../themes/pieceModelFactory';
 import { DEFAULT_PIECE_MODEL_ID } from '../../themes/pieceModelRegistry';
 import { createMorphBoard3D, type CustomBoard3DInstance } from '../../themes/morphChessProvider';
+import { createAcropolisBoard3D } from '../../themes/acropolisBoard3d';
+import { createMedievalBoard3D } from '../../themes/medievalBoard3d';
+import { createLotrBoard3D } from '../../themes/lotrBoard3d';
+import { createStudyDeskBoard3D } from '../../themes/studyDeskBoard3d';
 import { ARROW_PALETTE, arrowColor, parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
 import {
   createDragOrigin,
@@ -164,7 +168,15 @@ export class ChessScene3D {
     this.applyPieceMaterials();
 
     if (s.customBoard3d) {
-      const board3d = createMorphBoard3D(s.customBoard3d, this.renderer);
+      const board3d = s.customBoard3d === 'acropolis-roman'
+        ? createAcropolisBoard3D()
+        : s.customBoard3d === 'medieval-fortress'
+          ? createMedievalBoard3D()
+          : s.customBoard3d === 'middle-earth-mordor'
+            ? createLotrBoard3D()
+            : s.customBoard3d === 'study-desk'
+              ? createStudyDeskBoard3D()
+              : createMorphBoard3D(s.customBoard3d, this.renderer);
       this.customBoard = board3d;
       this.surfaceY = board3d.surfaceHeight;
       this.plane.constant = -this.surfaceY;
@@ -181,7 +193,7 @@ export class ChessScene3D {
       this.materials.push(table);
       const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), table);
       ground.rotation.x = -Math.PI / 2;
-      ground.position.y = -0.73;
+      ground.position.y = s.customBoard3d === 'medieval-fortress' ? -1.49 : -0.73;
       ground.receiveShadow = true;
       this.boardGroup.add(ground);
       this.scene.fog = null;

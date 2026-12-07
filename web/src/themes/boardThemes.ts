@@ -211,6 +211,86 @@ const midnightSilver: BoardThemeDefinition = {
   },
 };
 
+const acropolisRoman: BoardThemeDefinition = {
+  id: 'acropolis-roman',
+  name: 'Acropole Romaine (3D)',
+  description: 'Diorama 3D en marbre blanc, temples à colonnes, ruines, statues et cases or & terre cuite.',
+  palette2d: {
+    lightSquare: '#e0b84c', darkSquare: '#9c432b', frameBg: '#d8d2c6',
+    coordLight: '#6e2816', coordDark: '#fff1c2',
+    lastMoveHighlight: 'rgba(255, 224, 102, 0.5)', legalMoveDot: 'rgba(35, 16, 10, 0.38)', checkHighlight: 'rgba(220, 38, 38, 0.72)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'metal', base: '#dfb544', accent: '#b48820', roughness: 0.28, metalness: 0.78 },
+    darkSquareMaterial: { kind: 'slate', base: '#9e4229', accent: '#6e2816', roughness: 0.62, metalness: 0.06 },
+    frameMaterial: { kind: 'marble', base: '#efece5', accent: '#d8d3c8', roughness: 0.76, metalness: 0.02 },
+    whitePieceMaterial: { kind: 'metal', base: '#dfb446', accent: '#9e7418', roughness: 0.24, metalness: 0.88 },
+    blackPieceMaterial: { kind: 'slate', base: '#9b3d26', accent: '#5e2012', roughness: 0.56, metalness: 0.14 },
+    lightingPreset: 'studio-warm', environmentBg: '#1c140e', boardBevelHeight: 0.34,
+    customBoard3d: 'acropolis-roman',
+  },
+};
+
+const medievalFortress: BoardThemeDefinition = {
+  id: 'medieval-fortress',
+  name: 'Citadelle Médiévale (3D)',
+  description: 'Forteresse gothique en pierre sombre crénelée, mâchicoulis, contreforts et fenêtres ogivales.',
+  palette2d: {
+    lightSquare: '#7d8288', darkSquare: '#3a3e45', frameBg: '#23262b',
+    coordLight: '#23262b', coordDark: '#cfd4da',
+    lastMoveHighlight: 'rgba(212, 175, 55, 0.45)', legalMoveDot: 'rgba(220, 226, 234, 0.45)', checkHighlight: 'rgba(220, 38, 38, 0.72)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'slate', base: '#7d8288', accent: '#5a5f66', roughness: 0.62, metalness: 0.06 },
+    darkSquareMaterial: { kind: 'slate', base: '#3a3e45', accent: '#23262b', roughness: 0.58, metalness: 0.08 },
+    frameMaterial: { kind: 'slate', base: '#4a4e54', accent: '#2e3136', roughness: 0.72, metalness: 0.08 },
+    whitePieceMaterial: { kind: 'metal', base: '#9c7a54', accent: '#5c4228', roughness: 0.34, metalness: 0.82 },
+    blackPieceMaterial: { kind: 'metal', base: '#3b424c', accent: '#181c22', roughness: 0.30, metalness: 0.86 },
+    lightingPreset: 'slate-dramatic', environmentBg: '#191a1c', boardBevelHeight: 0.34,
+    customBoard3d: 'medieval-fortress',
+  },
+};
+
+const middleEarthMordor: BoardThemeDefinition = {
+  id: 'middle-earth-mordor',
+  name: 'Terre du Milieu (3D)',
+  description: 'Marbre ambre & obsidienne, liseré ardent de l’Anneau, Barad-dûr à l’Œil de feu & Montagne du Destin.',
+  palette2d: {
+    lightSquare: '#cbb282', darkSquare: '#241c18', frameBg: '#120d0a',
+    coordLight: '#241c18', coordDark: '#e09b2d',
+    lastMoveHighlight: 'rgba(255, 140, 26, 0.48)', legalMoveDot: 'rgba(224, 155, 45, 0.55)', checkHighlight: 'rgba(220, 38, 38, 0.75)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'marble', base: '#cbb282', accent: '#8c6d3e', roughness: 0.24, metalness: 0.18 },
+    darkSquareMaterial: { kind: 'marble', base: '#1c1816', accent: '#3b2416', roughness: 0.20, metalness: 0.28 },
+    frameMaterial: { kind: 'slate', base: '#1a1715', accent: '#0c0a09', roughness: 0.58, metalness: 0.22 },
+    whitePieceMaterial: { kind: 'marble', base: '#dfc28a', accent: '#a68246', roughness: 0.40, metalness: 0.16 },
+    blackPieceMaterial: { kind: 'metal', base: '#26262a', accent: '#0d0d10', roughness: 0.24, metalness: 0.82 },
+    lightingPreset: 'slate-dramatic', environmentBg: '#0d0908', boardBevelHeight: 0.36,
+    customBoard3d: 'middle-earth-mordor',
+  },
+};
+
+const studyDesk: BoardThemeDefinition = {
+  id: 'study-desk',
+  name: 'Bureau d’Étude (3D)',
+  description: 'Bureau en bois chaleureux avec pot de fleur, pot à stylos, carnet, mug de café, livres & lampe de banquier.',
+  palette2d: {
+    lightSquare: '#ebd6ad', darkSquare: '#7c4b27', frameBg: '#422512',
+    coordLight: '#7c4b27', coordDark: '#ebd6ad',
+    lastMoveHighlight: 'rgba(250, 204, 21, 0.45)', legalMoveDot: 'rgba(30, 18, 10, 0.35)', checkHighlight: 'rgba(220, 38, 38, 0.68)',
+  },
+  scene3d: {
+    lightSquareMaterial: { kind: 'wood', base: '#ebd6ad', accent: '#cbb07c', roughness: 0.44, metalness: 0.02 },
+    darkSquareMaterial: { kind: 'wood', base: '#7c4b27', accent: '#4d2b12', roughness: 0.42, metalness: 0.02 },
+    frameMaterial: { kind: 'wood', base: '#422512', accent: '#261307', roughness: 0.46, metalness: 0.02 },
+    whitePieceMaterial: { kind: 'wood', base: '#f0e2c4', accent: '#d1ba8e', roughness: 0.38, metalness: 0 },
+    blackPieceMaterial: { kind: 'wood', base: '#382012', accent: '#201008', roughness: 0.36, metalness: 0 },
+    lightingPreset: 'studio-warm', environmentBg: '#1c1510', boardBevelHeight: 0.32,
+    customBoard3d: 'study-desk',
+  },
+};
+
 const registry = new Map<string, BoardThemeDefinition>();
 
 /** Point d'extension : enregistrer un nouveau plateau suffit à le rendre disponible en 2D et 3D. */
@@ -236,4 +316,8 @@ export function getBoardTheme(id: string): BoardThemeDefinition {
   cherrySand,
   duskMirror,
   midnightSilver,
+  acropolisRoman,
+  medievalFortress,
+  middleEarthMordor,
+  studyDesk,
 ].forEach(registerBoardTheme);

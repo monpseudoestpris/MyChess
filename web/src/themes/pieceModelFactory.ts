@@ -1,5 +1,8 @@
 import { ProceduralStauntonProvider, type PieceSetProvider } from './stauntonGeometry3d';
 import { ProceduralGreekProvider } from './greekGeometry3d';
+import { ProceduralRomanProvider } from './romanGeometry3d';
+import { ProceduralMedievalProvider } from './medievalGeometry3d';
+import { ProceduralLotrProvider } from './lotrGeometry3d';
 import { ProceduralBloodBowlProvider } from './bloodBowlGeometry3d';
 import { ProceduralFiligreeProvider } from './filigreeGeometry3d';
 import { CisAjayGltfPieceProvider, IbraJsonPieceProvider } from './externalPieceProviders';
@@ -10,6 +13,12 @@ export function createPieceSetProvider(modelId: string): PieceSetProvider {
   switch (modelId) {
     case 'procedural-greek':
       return new ProceduralGreekProvider();
+    case 'procedural-roman':
+      return new ProceduralRomanProvider();
+    case 'procedural-medieval':
+      return new ProceduralMedievalProvider();
+    case 'procedural-lotr':
+      return new ProceduralLotrProvider();
     case 'procedural-bloodbowl':
       return new ProceduralBloodBowlProvider();
     case 'procedural-filigree':
