@@ -256,11 +256,11 @@ describe('API + WS', () => {
 
     fs.rmSync(tmp, { recursive: true, force: true });
   });
-  it('expose les 121 personnalités officielles en lecture seule, injecte UCI_Elo et respecte unboundedStrength', async () => {
+  it('expose les 133 personnalités officielles en lecture seule, injecte UCI_Elo et respecte unboundedStrength', async () => {
     const all = await (await fetch(`http://${base}/api/personalities/official`)).json() as Array<{ id: string; fileName: string; dialect: string }>;
-    expect(all).toHaveLength(121);
+    expect(all).toHaveLength(133);
     const r4Only = await (await fetch(`http://${base}/api/personalities/official?dialect=rodent4`)).json() as Array<{ dialect: string }>;
-    expect(r4Only).toHaveLength(69);
+    expect(r4Only).toHaveLength(75);
 
     const putCeleb = await fetch(`http://${base}/api/engines/${'missing'}/personalities/hist-napoleon.txt`, {
       method: 'PUT',

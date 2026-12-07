@@ -43,7 +43,9 @@ export function PersonalityInspector({
                 ? 'Grand Maître · Élite'
                 : meta.collection === 'celebrity'
                   ? `Célébrité · ${league.shortLabel}`
-                  : league.label}
+                  : meta.collection === 'fantasy'
+                    ? `Fantasy · ${league.shortLabel}`
+                    : league.label}
             </span>
             <span className="chip">{dialectLabel(meta.dialect)}</span>
             <span className="chip">{meta.temperament}</span>

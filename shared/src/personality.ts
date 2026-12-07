@@ -58,7 +58,7 @@ export interface OfficialPersonalityMeta {
   /** Vrai lorsque la personnalité joue à la puissance maximale du moteur sans bridage UCI_Elo. */
   unboundedStrength?: boolean;
   /** Collection éditoriale à laquelle appartient la fiche ('cercle' par défaut). */
-  collection?: 'cercle' | 'grandmaster' | 'celebrity';
+  collection?: 'cercle' | 'grandmaster' | 'celebrity' | 'fantasy';
   league: PersonalityLeague;
   temperament: string;
   temperamentTag: TemperamentTag;

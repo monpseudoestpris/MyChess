@@ -30,7 +30,7 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [dialectFilter, setDialectFilter] = useState<'all' | 'rodent4' | 'rodent5'>('all');
-  const [collectionFilter, setCollectionFilter] = useState<'all' | 'grandmaster' | 'celebrity' | 'cercle'>('all');
+  const [collectionFilter, setCollectionFilter] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'cercle'>('all');
   const [leagueFilter, setLeagueFilter] = useState<'all' | PersonalityLeague>('all');
   const [temperamentFilter, setTemperamentFilter] = useState<'all' | TemperamentTag>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unbeaten' | 'beaten'>('all');
@@ -86,7 +86,8 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
   const r5Count = useMemo(() => catalog.filter((p) => p.dialect === 'rodent5').length, [catalog]);
   const gmCount = useMemo(() => catalog.filter((p) => p.collection === 'grandmaster').length, [catalog]);
   const celebCount = useMemo(() => catalog.filter((p) => p.collection === 'celebrity').length, [catalog]);
-  const cercleCount = catalog.length - gmCount - celebCount;
+  const fantasyCount = useMemo(() => catalog.filter((p) => p.collection === 'fantasy').length, [catalog]);
+  const cercleCount = catalog.length - gmCount - celebCount - fantasyCount;
 
   const beatenCount = useMemo(
     () => catalog.filter((p) => (duels[p.id]?.wins ?? 0) > 0).length,
@@ -198,6 +199,7 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
                   ['all', `Tous (${catalog.length})`],
                   ['grandmaster', `Grands Maîtres (${gmCount})`],
                   ['celebrity', `Célébrités (${celebCount})`],
+                  ['fantasy', `Fantasy (${fantasyCount})`],
                   ['cercle', `Le Cercle (${cercleCount})`],
                 ] as const).map(([val, label]) => (
                   <button

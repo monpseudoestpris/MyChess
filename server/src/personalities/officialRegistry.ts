@@ -3,6 +3,7 @@ import { OFFICIAL_PERSONALITIES_R4, type OfficialPersonalitySpec } from './offic
 import { OFFICIAL_PERSONALITIES_R5 } from './officialPersonalitiesR5';
 import { GRANDMASTER_PERSONALITIES } from './grandmasterPersonalities';
 import { CELEBRITY_PERSONALITIES } from './celebrityPersonalities';
+import { FANTASY_PERSONALITIES } from './fantasyPersonalities';
 
 export type { OfficialPersonalitySpec };
 
@@ -11,6 +12,7 @@ export const OFFICIAL_SPECS: OfficialPersonalitySpec[] = [
   ...OFFICIAL_PERSONALITIES_R5,
   ...GRANDMASTER_PERSONALITIES,
   ...CELEBRITY_PERSONALITIES,
+  ...FANTASY_PERSONALITIES,
 ];
 
 function stripSpec(spec: OfficialPersonalitySpec): OfficialPersonalityMeta {

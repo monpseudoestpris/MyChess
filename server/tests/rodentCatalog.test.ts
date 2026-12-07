@@ -12,7 +12,7 @@ import {
 const DATA = path.resolve(__dirname, '../../data/personalities');
 const PUBLIC_DIR = path.resolve(__dirname, '../../web/public');
 
-describe('rodentCatalog & 121 personnalités officielles (Cercle + Grands Maîtres + Célébrités)', () => {
+describe('rodentCatalog & 133 personnalités officielles (Cercle + Grands Maîtres + Célébrités + Fantasy)', () => {
   it('chaque réglage (spin/check) a une description et ses effets bas/haut', () => {
     for (const it of RODENT_CATALOG.filter((c) => c.type !== 'string')) {
       expect(it.description.trim(), it.name).not.toBe('');
@@ -26,11 +26,11 @@ describe('rodentCatalog & 121 personnalités officielles (Cercle + Grands Maîtr
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('121 personnalités officielles uniques (69 R4 + 52 R5) dont 26 Grands Maîtres, 32 Célébrités et 63 Le Cercle', () => {
-    expect(OFFICIAL_PERSONALITIES).toHaveLength(121);
-    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.id)).size).toBe(121);
-    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.name)).size).toBe(121);
-    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.fileName)).size).toBe(121);
+  it('133 personnalités officielles uniques (75 R4 + 58 R5) dont 26 Grands Maîtres, 32 Célébrités, 12 Fantasy et 63 Le Cercle', () => {
+    expect(OFFICIAL_PERSONALITIES).toHaveLength(133);
+    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.id)).size).toBe(133);
+    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.name)).size).toBe(133);
+    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.fileName)).size).toBe(133);
 
     const gms = OFFICIAL_PERSONALITIES.filter((p) => p.collection === 'grandmaster');
     expect(gms).toHaveLength(26);
@@ -38,13 +38,16 @@ describe('rodentCatalog & 121 personnalités officielles (Cercle + Grands Maîtr
     const celebs = OFFICIAL_PERSONALITIES.filter((p) => p.collection === 'celebrity');
     expect(celebs).toHaveLength(32);
 
+    const fantasy = OFFICIAL_PERSONALITIES.filter((p) => p.collection === 'fantasy');
+    expect(fantasy).toHaveLength(12);
+
     const r4 = listOfficialByDialect('rodent4');
     const r5 = listOfficialByDialect('rodent5');
-    expect(r4).toHaveLength(69);
-    expect(r5).toHaveLength(52);
+    expect(r4).toHaveLength(75);
+    expect(r5).toHaveLength(58);
 
     const cercleR4 = new Map<string, number>();
-    for (const p of r4.filter((m) => m.collection !== 'grandmaster' && m.collection !== 'celebrity')) {
+    for (const p of r4.filter((m) => m.collection !== 'grandmaster' && m.collection !== 'celebrity' && m.collection !== 'fantasy')) {
       cercleR4.set(p.league, (cercleR4.get(p.league) ?? 0) + 1);
     }
     expect(cercleR4.get('cafe')).toBe(6);
@@ -54,7 +57,7 @@ describe('rodentCatalog & 121 personnalités officielles (Cercle + Grands Maîtr
     expect(cercleR4.get('elite')).toBe(6);
 
     const cercleR5 = new Map<string, number>();
-    for (const p of r5.filter((m) => m.collection !== 'grandmaster' && m.collection !== 'celebrity')) {
+    for (const p of r5.filter((m) => m.collection !== 'grandmaster' && m.collection !== 'celebrity' && m.collection !== 'fantasy')) {
       cercleR5.set(p.league, (cercleR5.get(p.league) ?? 0) + 1);
     }
     expect(cercleR5.get('cafe')).toBe(6);

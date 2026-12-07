@@ -36,7 +36,7 @@ export function PersonalityPickerModal({
   onClose,
 }: Props) {
   const [tab, setTab] = useState<'official' | 'engines'>('official');
-  const [collection, setCollection] = useState<'all' | 'grandmaster' | 'celebrity' | 'cercle'>('all');
+  const [collection, setCollection] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'cercle'>('all');
   const [dialect, setDialect] = useState<'all' | 'rodent4' | 'rodent5'>('all');
   const [league, setLeague] = useState<'all' | PersonalityLeague>('all');
   const [onlyUnbeaten, setOnlyUnbeaten] = useState(false);
@@ -180,6 +180,7 @@ export function PersonalityPickerModal({
                     ['all', 'Tous'],
                     ['grandmaster', 'Grands Maîtres'],
                     ['celebrity', 'Célébrités'],
+                    ['fantasy', 'Fantasy'],
                     ['cercle', 'Le Cercle'],
                   ] as const).map(([v, label]) => (
                     <button key={v} type="button" className={collection === v ? 'on' : ''} onClick={() => setCollection(v)}>
