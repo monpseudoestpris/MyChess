@@ -29,8 +29,8 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const [dialectFilter, setDialectFilter] = useState<'all' | 'rodent4' | 'rodent5'>('all');
-  const [collectionFilter, setCollectionFilter] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'cercle'>('all');
+  const [dialectFilter, setDialectFilter] = useState<'all' | 'rodent4' | 'rodent5' | 'lc0'>('all');
+  const [collectionFilter, setCollectionFilter] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia' | 'cercle'>('all');
   const [leagueFilter, setLeagueFilter] = useState<'all' | PersonalityLeague>('all');
   const [temperamentFilter, setTemperamentFilter] = useState<'all' | TemperamentTag>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unbeaten' | 'beaten'>('all');
@@ -56,7 +56,7 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [engines]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -84,17 +84,19 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
 
   const r4Count = useMemo(() => catalog.filter((p) => p.dialect === 'rodent4').length, [catalog]);
   const r5Count = useMemo(() => catalog.filter((p) => p.dialect === 'rodent5').length, [catalog]);
+  const lc0Count = useMemo(() => catalog.filter((p) => p.dialect === 'lc0').length, [catalog]);
   const gmCount = useMemo(() => catalog.filter((p) => p.collection === 'grandmaster').length, [catalog]);
   const celebCount = useMemo(() => catalog.filter((p) => p.collection === 'celebrity').length, [catalog]);
   const fantasyCount = useMemo(() => catalog.filter((p) => p.collection === 'fantasy').length, [catalog]);
-  const cercleCount = catalog.length - gmCount - celebCount - fantasyCount;
+  const maiaCount = useMemo(() => catalog.filter((p) => p.collection === 'maia').length, [catalog]);
+  const cercleCount = catalog.length - gmCount - celebCount - fantasyCount - maiaCount;
 
   const beatenCount = useMemo(
     () => catalog.filter((p) => (duels[p.id]?.wins ?? 0) > 0).length,
     [catalog, duels],
   );
 
-  const engineForDialect = (dialect: 'rodent4' | 'rodent5') =>
+  const engineForDialect = (dialect: 'rodent4' | 'rodent5' | 'lc0') =>
     engines.find((e) => e.dialect === dialect);
 
   const handleDuplicateToStudio = async (meta: OfficialPersonalityMeta) => {
@@ -200,6 +202,7 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
                   ['grandmaster', `Grands Maîtres (${gmCount})`],
                   ['celebrity', `Célébrités (${celebCount})`],
                   ['fantasy', `Fantasy (${fantasyCount})`],
+                  ...(maiaCount > 0 ? [['maia', `Maia (${maiaCount})`] as const] : []),
                   ['cercle', `Le Cercle (${cercleCount})`],
                 ] as const).map(([val, label]) => (
                   <button
@@ -218,6 +221,7 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
                   ['all', 'Tous moteurs'],
                   ['rodent4', `Rodent IV (${r4Count})`],
                   ['rodent5', `Rodent V (${r5Count})`],
+                  ...(lc0Count > 0 ? [['lc0', `Lc0 · Maia (${lc0Count})`] as const] : []),
                 ] as const).map(([val, label]) => (
                   <button
                     key={val}

@@ -1,6 +1,7 @@
 import type { ClientMessage, EngineConfig, EngineRole, ServerMessage } from '@rcg/shared';
 import { parsePersonality } from '@rcg/shared';
 import { getOfficialByFileName } from '../personalities/officialRegistry';
+import { findMaiaWeightFile, getMaiaSearchDirs } from '../personalities/maiaPersonalities';
 import {
   isDedicatedBookPath,
   pickRepertoireMove,
@@ -23,15 +24,23 @@ function clampSpin(value: string, min?: number, max?: number): string {
   return String(Math.min(max ?? n, Math.max(min ?? n, Math.round(n))));
 }
 
+const TRANSFORMER_WEIGHT_RE = /(?:^|[\\/])(t1|t2|t3|bt\d+)[-_]|distill|transformer/i;
+
+function isTransformerWeightFile(weightsPath: string | undefined): boolean {
+  return Boolean(weightsPath && TRANSFORMER_WEIGHT_RE.test(weightsPath));
+}
+
 /** Gère un moteur par rôle (white/black/analyzer) pour une connexion WebSocket. */
 export class EngineOrchestrator {
   private sessions = new Map<EngineRole, UciEngineProcess>();
   private repertoires = new Map<EngineRole, { plan: MatchRepertoirePlan; elo: number }>();
+  private maiaRoles = new Set<EngineRole>();
 
   constructor(
     private readonly getEngine: (id: string) => EngineConfig | undefined,
     private readonly send: Send,
     private readonly loadPersonality: PersonalityLoader = () => [],
+    private readonly dataDir?: string,
   ) {}
 
   async handle(msg: ClientMessage): Promise<void> {
@@ -61,6 +70,10 @@ export class EngineOrchestrator {
             }
           }
         }
+        if (this.maiaRoles.has(msg.role)) {
+          proc.go(msg.fen, msg.moves, { nodes: 1 });
+          return;
+        }
         proc.go(msg.fen, msg.moves, msg.go);
         return;
       }
@@ -68,8 +81,9 @@ export class EngineOrchestrator {
       case 'analysis.start': {
         const eng = this.require('analyzer');
         const mpv = Math.min(8, Math.max(1, Math.floor(msg.multipv)));
-        if (eng.options.some((o) => o.name.toLowerCase() === 'multipv')) eng.setOption('MultiPV', String(mpv));
         eng.stopSearch();
+        if (eng.options.some((o) => o.name.toLowerCase() === 'multipv')) eng.setOption('MultiPV', String(mpv));
+        await eng.isReady();
         eng.go(msg.fen, msg.moves, { infinite: true });
         return;
       }
@@ -102,12 +116,19 @@ export class EngineOrchestrator {
     proc.on('bestmove', (move, ponder) => this.send({ type: 'engine.bestmove', role, move, ...(ponder ? { ponder } : {}) }));
     proc.on('log', (direction, line) => this.send({ type: 'engine.log', role, direction, line }));
     proc.on('error', (e) => this.send({ type: 'engine.error', role, message: e.message }));
-    proc.on('exit', () => { this.sessions.delete(role); this.repertoires.delete(role); this.send({ type: 'engine.exit', role }); });
+    proc.on('exit', () => {
+      if (this.sessions.get(role) !== proc) return;
+      this.sessions.delete(role);
+      this.repertoires.delete(role);
+      this.maiaRoles.delete(role);
+      this.send({ type: 'engine.exit', role });
+    });
     await proc.start();
     // Seules les options réellement déclarées par le moteur sont appliquées
     const known = new Map(proc.options.map((o) => [o.name.toLowerCase(), o.name]));
     const isRodent = cfg.dialect === 'rodent4' || cfg.dialect === 'rodent5';
-    const officialMeta = isRodent && personality ? getOfficialByFileName(cfg.dialect, personality) : undefined;
+    const isLc0 = cfg.dialect === 'lc0';
+    const officialMeta = (isRodent || isLc0) && personality ? getOfficialByFileName(cfg.dialect, personality) : undefined;
     const applyKnownOptions = (opts: Record<string, string>, strict: boolean) => {
       for (const [name, value] of Object.entries(opts)) {
         const lower = name.toLowerCase();
@@ -118,6 +139,10 @@ export class EngineOrchestrator {
             else proc.setOption('UCI_LimitStrength', value === 'false' ? 'false' : 'true');
             continue;
           }
+          if (isLc0 && (lower === 'uci_elo' || lower === 'uci_limitstrength' || lower === 'skill level')) {
+            this.send({ type: 'engine.log', role, direction: 'out', line: `# option non utilisée par Lc0/Maia : ${name}` });
+            continue;
+          }
           if (strict) throw new Error(`Option inconnue pour ce moteur : ${name}`);
           this.send({ type: 'engine.log', role, direction: 'out', line: `# option ignorée : ${name}` });
           continue;
@@ -126,6 +151,8 @@ export class EngineOrchestrator {
         proc.setOption(real, spec?.type === 'spin' ? clampSpin(value, spec.min, spec.max) : value);
       }
     };
+    let activeWeightsFile = cfg.options?.WeightsFile;
+    let activeBackend = cfg.options?.Backend?.toLowerCase();
     if (cfg.options) {
       try { applyKnownOptions(cfg.options, false); } catch (e) { await proc.quit(); throw e; }
     }
@@ -139,11 +166,22 @@ export class EngineOrchestrator {
         : this.loadPersonality(cfg, personality as string);
       for (const [name, rawValue] of pairs) {
         const isBookOpt = isBookOptionName(name);
-        const value = isBookOpt
+        let value = isBookOpt
           ? resolveEngineBookOptionValue(cfg.binaryPath, cfg.dialect, rawValue)
           : rawValue;
+        if (isLc0 && name.toLowerCase() === 'weightsfile' && /^[a-z0-9._-]+\.pb\.gz$/i.test(rawValue) && !rawValue.includes('..')) {
+          const resolvedWeight = findMaiaWeightFile(rawValue, getMaiaSearchDirs(cfg, this.dataDir ?? ''));
+          if (!resolvedWeight) {
+            await proc.quit();
+            throw new Error(`Modèle Lc0/Maia introuvable : ${rawValue} (installez-le depuis Moteurs → Télécharger & installer)`);
+          }
+          value = resolvedWeight;
+          this.send({ type: 'engine.log', role, direction: 'out', line: `# poids Lc0 résolu : ${rawValue} -> ${value}` });
+        }
+        if (isLc0 && name.toLowerCase() === 'weightsfile') activeWeightsFile = value;
+        if (isLc0 && name.toLowerCase() === 'backend') activeBackend = value.toLowerCase();
         if (isBookOpt && isDedicatedBookPath(value)) hasDedicatedBook = true;
-        if (value !== rawValue) {
+        if (value !== rawValue && !isLc0) {
           this.send({ type: 'engine.log', role, direction: 'out', line: `# livre corrigé (${name}) : ${rawValue} -> ${value}` });
         }
         const real = known.get(name.toLowerCase());
@@ -151,6 +189,19 @@ export class EngineOrchestrator {
         else if (trustFile && name.toLowerCase() !== 'personalityfile') proc.setOption(name, value);
         else this.send({ type: 'engine.log', role, direction: 'out', line: `# option ignorée : ${name}` });
       }
+    }
+    if (isLc0 && activeBackend === 'opencl' && isTransformerWeightFile(activeWeightsFile)) {
+      const backendSpec = proc.options.find((o) => o.name.toLowerCase() === 'backend');
+      const fallback = backendSpec?.vars?.find((v) => v.toLowerCase() === 'blas')
+        ?? backendSpec?.vars?.find((v) => v.toLowerCase() === 'eigen')
+        ?? 'blas';
+      proc.setOption(backendSpec?.name ?? 'Backend', fallback);
+      this.send({
+        type: 'engine.log',
+        role,
+        direction: 'out',
+        line: `# réseau Transformer non supporté par OpenCL -> bascule automatique sur Backend=${fallback}`,
+      });
     }
     if (bookPath && !/[\r\n\0]/.test(bookPath)) {
       if (cfg.dialect === 'rodent5') {
@@ -169,7 +220,7 @@ export class EngineOrchestrator {
     if (officialMeta?.unboundedStrength) {
       const limitOpt = known.get('uci_limitstrength') ?? (isRodent ? 'UCI_LimitStrength' : undefined);
       if (limitOpt) proc.setOption(limitOpt, 'false');
-    } else if (effectiveElo !== undefined) {
+    } else if (effectiveElo !== undefined && !isLc0) {
       const limitOpt = known.get('uci_limitstrength') ?? (isRodent ? 'UCI_LimitStrength' : undefined);
       const eloOptName = known.get('uci_elo') ?? (isRodent ? 'UCI_Elo' : undefined);
       if (limitOpt) proc.setOption(limitOpt, 'true');
@@ -181,10 +232,14 @@ export class EngineOrchestrator {
         this.send({ type: 'engine.log', role, direction: 'out', line: `# UCI_Elo non supporté par ce moteur (cible ${effectiveElo})` });
       }
     }
-    await proc.isReady();
+    await proc.isReady(isLc0 ? 30_000 : 10_000);
     proc.newGame();
     this.sessions.set(role, proc);
-    if ((role === 'white' || role === 'black') && officialMeta && !hasDedicatedBook) {
+    if (isLc0 && officialMeta?.collection === 'maia' && !officialMeta.unboundedStrength) {
+      this.maiaRoles.add(role);
+      this.send({ type: 'engine.log', role, direction: 'out', line: '# mode Maia actif : recherche calibrée à 1 nœud (go nodes 1)' });
+    }
+    if ((role === 'white' || role === 'black') && officialMeta && !hasDedicatedBook && !isLc0) {
       const plan = selectMatchRepertoirePlan({
         role,
         favoriteOpenings: officialMeta.favoriteOpenings,
@@ -200,6 +255,7 @@ export class EngineOrchestrator {
     const s = this.sessions.get(role);
     this.sessions.delete(role);
     this.repertoires.delete(role);
+    this.maiaRoles.delete(role);
     if (s) await s.quit();
   }
 

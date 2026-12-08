@@ -148,7 +148,7 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
   const activeClockCfgRef = useRef(activeClockCfg); activeClockCfgRef.current = activeClockCfg;
   const thinkingRef = useRef<EngineRole | null>(null);
   const readyRef = useRef(ready); readyRef.current = ready;
-  const analyzerReady = useRef(false);
+  const analyzerStartedIdRef = useRef<string | null>(null);
   const advisorStartedIdRef = useRef<string | null>(null);
   const advisorPendingGoRef = useRef<{ fen: string; moves: string[]; movetime: number } | null>(null);
   const advisorReqRef = useRef<AdvisorRequest | null>(null);
@@ -219,9 +219,18 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
 
   const refreshEngines = useCallback(async () => {
     try {
-      const list = await api.listEngines();
+      const [list, officials] = await Promise.all([
+        api.listEngines(),
+        api.listOfficialPersonalities().catch(() => null),
+      ]);
       setEngines(list);
+      if (officials) setOfficialPersonalities(officials);
       setAdvisorEngineId((cur) => {
+        if (cur && list.some((e) => e.id === cur)) return cur;
+        const sf = list.find((e) => e.dialect === 'stockfish' || /stockfish/i.test(e.name) || /stockfish/i.test(e.binaryPath));
+        return sf?.id ?? list[0]?.id ?? null;
+      });
+      setAnalyzerEngineId((cur) => {
         if (cur && list.some((e) => e.id === cur)) return cur;
         const sf = list.find((e) => e.dialect === 'stockfish' || /stockfish/i.test(e.name) || /stockfish/i.test(e.binaryPath));
         return sf?.id ?? list[0]?.id ?? null;
@@ -266,13 +275,12 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
   // ---- WebSocket ----
   useEffect(() => {
     ws.connect();
-    void api.detectStockfish().catch(() => ({ found: false })).finally(() => { void refreshEngines(); });
+    void Promise.allSettled([api.detectStockfish(), api.detectLc0()]).finally(() => { void refreshEngines(); });
     void api.listOfficialPersonalities().then(setOfficialPersonalities).catch(() => setOfficialPersonalities([]));
     void refreshBooks();
     const off = ws.subscribe((m: ServerMessage) => {
       switch (m.type) {
         case 'engine.ready':
-          if (m.role === 'analyzer') analyzerReady.current = true;
           if (m.role === 'advisor' && advisorPendingGoRef.current) {
             const pending = advisorPendingGoRef.current;
             advisorPendingGoRef.current = null;
@@ -281,7 +289,7 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
           setReady((r) => new Set(r).add(m.role));
           break;
         case 'engine.exit':
-          if (m.role === 'analyzer') analyzerReady.current = false;
+          if (m.role === 'analyzer') analyzerStartedIdRef.current = null;
           if (m.role === 'advisor') {
             const req = advisorReqRef.current;
             advisorStartedIdRef.current = null;
@@ -296,6 +304,7 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
           setReady((r) => { const n = new Set(r); n.delete(m.role); return n; });
           break;
         case 'engine.error':
+          if (m.role === 'analyzer') analyzerStartedIdRef.current = null;
           if (m.role === 'advisor') {
             const req = advisorReqRef.current;
             advisorPendingGoRef.current = null;
@@ -494,18 +503,32 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
   // ---- analyse continue ----
   const analyzedFen = fenAt(analyzedGame);
   const analyzedMovesKey = analyzedGame.moves.slice(0, analyzedGame.ply).map((m) => m.uci).join(' ');
-  useEffect(() => {
-    if (!analysisOn || !analyzerEngineId || !ready.has('analyzer')) return;
-    setLines({});
-    ws.send({ type: 'analysis.start', fen: analyzedGame.startFen, moves: uciMoves(analyzedGame), multipv });
-  }, [analysisOn, analyzerEngineId, ready, analyzedFen, analyzedMovesKey, analyzedGame.startFen, multipv, ws]);
+  const isAnalyzerReady = ready.has('analyzer');
 
   useEffect(() => {
-    if (!analysisOn) { ws.send({ type: 'analysis.stop' }); return; }
-    if (analyzerEngineId && !ready.has('analyzer')) {
+    if (!analysisOn) {
+      ws.send({ type: 'analysis.stop' });
+      return;
+    }
+    if (!analyzerEngineId) return;
+    if (analyzerStartedIdRef.current !== analyzerEngineId) {
+      analyzerStartedIdRef.current = analyzerEngineId;
+      setLines({});
+      setReady((r) => {
+        if (!r.has('analyzer')) return r;
+        const n = new Set(r);
+        n.delete('analyzer');
+        return n;
+      });
       ws.send({ type: 'engine.start', role: 'analyzer', engineId: analyzerEngineId, options: {} });
     }
-  }, [analysisOn, analyzerEngineId, ready, ws]);
+  }, [analysisOn, analyzerEngineId, ws]);
+
+  useEffect(() => {
+    if (!analysisOn || !analyzerEngineId || !isAnalyzerReady) return;
+    setLines({});
+    ws.send({ type: 'analysis.start', fen: analyzedGame.startFen, moves: uciMoves(analyzedGame), multipv });
+  }, [analysisOn, analyzerEngineId, isAnalyzerReady, analyzedFen, analyzedMovesKey, analyzedGame.startFen, multipv, ws]);
 
   // ---- actions ----
   const startGame = useCallback((overrideSettings?: GameSettings) => {
@@ -530,12 +553,14 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
     for (const [role, side] of [['white', s.white], ['black', s.black]] as const) {
       if (side.kind === 'engine' && side.engineId) {
         const options: Record<string, string> = {};
+        const isLc0Side = side.personalityMeta?.dialect === 'lc0'
+          || engines.find((e) => e.id === side.engineId)?.dialect === 'lc0';
         const lockedElo = side.personalityMeta ? side.personalityMeta.elo : side.elo;
-        if (lockedElo !== undefined) {
+        if (lockedElo !== undefined && !isLc0Side && !side.personalityMeta?.unboundedStrength) {
           options.UCI_LimitStrength = 'true';
           options.UCI_Elo = String(lockedElo);
         }
-        if (side.skillLevel !== undefined) options['Skill Level'] = String(side.skillLevel);
+        if (side.skillLevel !== undefined && !isLc0Side) options['Skill Level'] = String(side.skillLevel);
         const availableBooks = booksConfigRef.current.books;
         const resolvedBook = side.bookPath === '__random__'
           ? availableBooks[Math.floor(Math.random() * availableBooks.length)]?.path
@@ -552,7 +577,7 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
       }
     }
     setPhase('starting');
-  }, [ws, setGame, clearMoveCheckPending]);
+  }, [ws, setGame, clearMoveCheckPending, engines]);
 
   /** Mode aléatoire : tire un adversaire (nom, moteur Rodent, personnalité, livre d'ouvertures) sans le lancer. */
   const drawRandom = useCallback(() => {

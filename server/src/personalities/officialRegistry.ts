@@ -4,6 +4,7 @@ import { OFFICIAL_PERSONALITIES_R5 } from './officialPersonalitiesR5';
 import { GRANDMASTER_PERSONALITIES } from './grandmasterPersonalities';
 import { CELEBRITY_PERSONALITIES } from './celebrityPersonalities';
 import { FANTASY_PERSONALITIES } from './fantasyPersonalities';
+import { MAIA_PERSONALITIES } from './maiaPersonalities';
 
 export type { OfficialPersonalitySpec };
 
@@ -13,6 +14,7 @@ export const OFFICIAL_SPECS: OfficialPersonalitySpec[] = [
   ...GRANDMASTER_PERSONALITIES,
   ...CELEBRITY_PERSONALITIES,
   ...FANTASY_PERSONALITIES,
+  ...MAIA_PERSONALITIES,
 ];
 
 function stripSpec(spec: OfficialPersonalitySpec): OfficialPersonalityMeta {
@@ -60,14 +62,16 @@ export function listOfficialByDialect(dialect: EngineDialect): OfficialPersonali
 
 /** Sérialise un fichier UCI `.txt` complet pour une personnalité officielle. */
 export function renderOfficialPersonalityFile(spec: OfficialPersonalitySpec): string {
-  const engineLabel = spec.dialect === 'rodent4' ? 'Rodent IV' : 'Rodent V';
+  const engineLabel = spec.dialect === 'rodent4' ? 'Rodent IV' : spec.dialect === 'rodent5' ? 'Rodent V' : 'Lc0 (Maia)';
   const eloSummary = spec.unboundedStrength ? `${spec.elo} MAX (sans bridage)` : String(spec.elo);
   const lines = [
     `; Personnalité officielle MyChess — ${spec.name} (${spec.epithet})`,
     `; Moteur : ${engineLabel} · Elo fixe : ${eloSummary} · Tempérament : ${spec.temperament}`,
-    ...(spec.unboundedStrength
-      ? [`setoption name UCI_LimitStrength value false`]
-      : [`setoption name UCI_LimitStrength value true`, `setoption name UCI_Elo value ${spec.elo}`]),
+    ...(spec.dialect === 'lc0'
+      ? []
+      : spec.unboundedStrength
+        ? [`setoption name UCI_LimitStrength value false`]
+        : [`setoption name UCI_LimitStrength value true`, `setoption name UCI_Elo value ${spec.elo}`]),
   ];
   for (const [key, val] of Object.entries(spec.uciOptions)) {
     lines.push(`setoption name ${key} value ${String(val)}`);

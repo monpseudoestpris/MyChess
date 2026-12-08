@@ -1,9 +1,9 @@
 import type {
   ClientMessage, CompetitionMatchRecord, CompetitionOpponent, EloUpdateResult,
-  EngineConfig, GameDatabaseStatusResponse, GameFilter, GamePage, GameSummary, LichessPuzzle, LoadedGame,
+  EngineConfig, EngineInstallJob, EngineInstallerSnapshot, GameDatabaseStatusResponse, GameFilter, GamePage, GameSummary, InstallableEngineId, Lc0ProbeResult, LichessPuzzle, LoadedGame,
   OfficialPersonalityMeta, OpeningBooksConfig, PersonalityCatalogItem, PersonalityFileInfo, PlayerIndexPage, PlayerIndexQuery, PlayerProfile,
   PuzzleFilter, PuzzleProgress, PuzzleResultInput, PuzzleResultResponse, PuzzleStatusResponse,
-  ServerMessage, UciIdentity, UciOption,
+  ServerMessage, StartEngineInstallRequest, UciIdentity, UciOption,
 } from '@rcg/shared';
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -30,13 +30,19 @@ export interface FsListResult {
 export const api = {
   listEngines: () => req<EngineConfig[]>('GET', '/engines'),
   detectStockfish: () => req<{ found: boolean; engine?: EngineConfig }>('POST', '/engines/detect-stockfish', {}),
+  probeLc0: () => req<Lc0ProbeResult>('GET', '/engines/lc0/probe'),
+  detectLc0: () => req<Lc0ProbeResult>('POST', '/engines/detect-lc0', {}),
   addEngine: (e: Omit<EngineConfig, 'id'>) => req<EngineConfig>('POST', '/engines', e),
   removeEngine: (id: string) => req<void>('DELETE', `/engines/${id}`),
   updateEngine: (id: string, patch: Partial<Pick<EngineConfig, 'name' | 'dialect' | 'allOptions' | 'personalitiesDir' | 'options'>>) =>
     req<EngineConfig>('PATCH', `/engines/${id}`, patch),
   inspect: (id: string) => req<InspectResult>('POST', `/engines/${id}/inspect`, {}),
+  getEngineInstallStatus: () => req<EngineInstallerSnapshot>('GET', '/engines/install/status'),
+  startEngineInstall: (body: StartEngineInstallRequest) => req<EngineInstallJob>('POST', '/engines/install', body),
+  cancelEngineInstall: (engineId: InstallableEngineId) =>
+    req<{ cancelled: boolean }>('POST', `/engines/install/${engineId}/cancel`, {}),
   catalog: (dialect: string) => req<PersonalityCatalogItem[]>('GET', `/catalog/${dialect}`),
-  listOfficialPersonalities: (dialect?: 'rodent4' | 'rodent5') =>
+  listOfficialPersonalities: (dialect?: 'rodent4' | 'rodent5' | 'lc0') =>
     req<OfficialPersonalityMeta[]>('GET', `/personalities/official${dialect ? `?dialect=${dialect}` : ''}`),
   listPersonalities: (id: string) => req<PersonalityFileInfo[]>('GET', `/engines/${id}/personalities`),
   readPersonality: (id: string, file: string) =>

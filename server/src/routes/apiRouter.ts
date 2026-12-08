@@ -11,9 +11,13 @@ import { GameDbStore } from '../storage/gameDbStore';
 import { PuzzleDatabase } from '../puzzles/puzzleDatabase';
 import { GameDatabaseService } from '../databases/gameDatabaseService';
 import { createDatabaseRouter } from './databaseRoutes';
+import { createEngineInstallRouter } from './engineInstallRoutes';
+import { EngineInstallerService } from '../engines/engineInstaller';
+import { probeAndDetectLc0 } from '../engines/lc0Probe';
 import { proposeOpponent } from '../competition/matchmaker';
 import { createEnginePersonalityRepo, type PersonalityRepository } from '../personalities/personalityRepository';
 import { OFFICIAL_PERSONALITIES, getOfficialById, isOfficialFileName } from '../personalities/officialRegistry';
+import { listAvailableMaiaPersonalities } from '../personalities/maiaPersonalities';
 import { PathGuardError } from '../security/pathGuard';
 import { UciEngineProcess } from '../uci/uciProcess';
 import { RODENT_CATALOG } from '../personalities/rodentCatalog';
@@ -37,7 +41,7 @@ const str = (v: unknown, field: string): string => {
   return v;
 };
 
-const VALID_DIALECTS = new Set(['rodent4', 'rodent5', 'stockfish', 'generic-uci']);
+const VALID_DIALECTS = new Set(['rodent4', 'rodent5', 'stockfish', 'lc0', 'generic-uci']);
 
 function parseOptionsRecord(raw: unknown): Record<string, string> | undefined {
   if (raw === undefined) return undefined;
@@ -76,6 +80,11 @@ export function createApiRouter(
   bookStore: BookStore = new BookStore(path.join(path.dirname(appPersonalitiesDir), 'books.json')),
   gameDbStore: GameDbStore = new GameDbStore(path.join(path.dirname(appPersonalitiesDir), 'databases.json')),
   gameDbService: GameDatabaseService = new GameDatabaseService(),
+  engineInstaller: EngineInstallerService = new EngineInstallerService(
+    store,
+    path.join(path.dirname(appPersonalitiesDir), 'engines'),
+    bookStore,
+  ),
 ): Router {
   const r = express.Router();
   r.use(express.json({ limit: '300kb' }));
@@ -89,6 +98,8 @@ export function createApiRouter(
 
   r.get('/engines', (_req, res) => { res.json(store.list()); });
 
+  r.use('/engines/install', createEngineInstallRouter(engineInstaller));
+
   /** Détecte un binaire Stockfish sur le système et l'enregistre s'il n'est pas encore présent. */
   r.post('/engines/detect-stockfish', (_req, res) => {
     const existing = store.list().find((e) => e.dialect === 'stockfish' || /stockfish/i.test(e.name) || /stockfish/i.test(e.binaryPath));
@@ -100,6 +111,26 @@ export function createApiRouter(
     if (!bin) { res.json({ found: false }); return; }
     const added = store.add({ name: 'Stockfish', binaryPath: bin, args: [], dialect: 'stockfish' });
     res.json({ found: true, engine: added });
+  });
+
+  /** Teste et détecte Lc0, le support ROCm et les modèles Maia (sans modifier engines.json). */
+  r.get('/engines/lc0/probe', async (_req, res, next) => {
+    try {
+      const result = await probeAndDetectLc0(store, path.dirname(appPersonalitiesDir), { autoRegister: false });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  /** Détecte Lc0 + ROCm + Maia et enregistre automatiquement Lc0 s'il est installé et fonctionnel. */
+  r.post('/engines/detect-lc0', async (_req, res, next) => {
+    try {
+      const result = await probeAndDetectLc0(store, path.dirname(appPersonalitiesDir), { autoRegister: true });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
   });
 
   r.post('/engines', (req, res) => {
@@ -152,7 +183,10 @@ export function createApiRouter(
 
   r.get('/personalities/official', (req, res) => {
     const dialect = typeof req.query.dialect === 'string' ? req.query.dialect : null;
-    res.json(dialect ? OFFICIAL_PERSONALITIES.filter((p) => p.dialect === dialect) : OFFICIAL_PERSONALITIES);
+    const base = OFFICIAL_PERSONALITIES.filter((p) => p.dialect !== 'lc0');
+    const maia = listAvailableMaiaPersonalities(store.list(), path.dirname(appPersonalitiesDir));
+    const all = [...base, ...maia];
+    res.json(dialect ? all.filter((p) => p.dialect === dialect) : all);
   });
 
   r.get('/engines/:id/personalities', (req, res) => { res.json(repoFor(req.params.id as string).repo.list()); });

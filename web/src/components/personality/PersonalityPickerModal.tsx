@@ -36,12 +36,13 @@ export function PersonalityPickerModal({
   onClose,
 }: Props) {
   const [tab, setTab] = useState<'official' | 'engines'>('official');
-  const [collection, setCollection] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'cercle'>('all');
-  const [dialect, setDialect] = useState<'all' | 'rodent4' | 'rodent5'>('all');
+  const [collection, setCollection] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia' | 'cercle'>('all');
+  const [dialect, setDialect] = useState<'all' | 'rodent4' | 'rodent5' | 'lc0'>('all');
   const [league, setLeague] = useState<'all' | PersonalityLeague>('all');
   const [onlyUnbeaten, setOnlyUnbeaten] = useState(false);
   const [query, setQuery] = useState('');
-  const [missingDialect, setMissingDialect] = useState<'rodent4' | 'rodent5' | null>(null);
+  const [missingDialect, setMissingDialect] = useState<'rodent4' | 'rodent5' | 'lc0' | null>(null);
+  const hasMaia = useMemo(() => officialPersonalities.some((p) => p.collection === 'maia'), [officialPersonalities]);
 
   const [selectedEngineId, setSelectedEngineId] = useState<string>(engines[0]?.id ?? '');
   const [customFiles, setCustomFiles] = useState<PersonalityFileInfo[]>([]);
@@ -181,6 +182,7 @@ export function PersonalityPickerModal({
                     ['grandmaster', 'Grands Maîtres'],
                     ['celebrity', 'Célébrités'],
                     ['fantasy', 'Fantasy'],
+                    ...(hasMaia ? [['maia', 'Maia'] as const] : []),
                     ['cercle', 'Le Cercle'],
                   ] as const).map(([v, label]) => (
                     <button key={v} type="button" className={collection === v ? 'on' : ''} onClick={() => setCollection(v)}>
@@ -193,6 +195,7 @@ export function PersonalityPickerModal({
                     ['all', 'Tous'],
                     ['rodent4', 'Rodent IV'],
                     ['rodent5', 'Rodent V'],
+                    ...(hasMaia ? [['lc0', 'Lc0 · Maia'] as const] : []),
                   ] as const).map(([v, label]) => (
                     <button key={v} type="button" className={dialect === v ? 'on' : ''} onClick={() => setDialect(v)}>
                       {label}

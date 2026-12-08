@@ -1,4 +1,4 @@
-export type EngineDialect = 'rodent4' | 'rodent5' | 'stockfish' | 'generic-uci';
+export type EngineDialect = 'rodent4' | 'rodent5' | 'stockfish' | 'lc0' | 'generic-uci';
 export type EngineRole = 'white' | 'black' | 'analyzer' | 'advisor';
 
 export interface EngineConfig {
@@ -56,5 +56,6 @@ export interface GoParams {
   binc?: number;
   movetime?: number;
   depth?: number;
+  nodes?: number;
   infinite?: boolean;
 }

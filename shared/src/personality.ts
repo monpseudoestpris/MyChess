@@ -50,7 +50,7 @@ export interface PersonalityStyleMetrics {
 export interface OfficialPersonalityMeta {
   id: string;
   fileName: string;
-  dialect: 'rodent4' | 'rodent5';
+  dialect: 'rodent4' | 'rodent5' | 'lc0';
   name: string;
   epithet: string;
   originLabel: string;
@@ -58,7 +58,9 @@ export interface OfficialPersonalityMeta {
   /** Vrai lorsque la personnalité joue à la puissance maximale du moteur sans bridage UCI_Elo. */
   unboundedStrength?: boolean;
   /** Collection éditoriale à laquelle appartient la fiche ('cercle' par défaut). */
-  collection?: 'cercle' | 'grandmaster' | 'celebrity' | 'fantasy';
+  collection?: 'cercle' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia';
+  /** Nom du fichier de poids neuronal (.pb.gz) pour les personnalités Lc0 / Maia. */
+  weightFileName?: string;
   league: PersonalityLeague;
   temperament: string;
   temperamentTag: TemperamentTag;

@@ -8,3 +8,4 @@ export * from './puzzles';
 export * from './books';
 export * from './databases';
 export * from './review';
+export * from './engineInstaller';

@@ -146,7 +146,7 @@ export function buildGoCommand(go: GoParams): string {
     }
   };
   add('wtime', go.wtime); add('btime', go.btime); add('winc', go.winc); add('binc', go.binc);
-  add('movetime', go.movetime); add('depth', go.depth);
+  add('movetime', go.movetime); add('depth', go.depth); add('nodes', go.nodes);
   if (go.infinite) parts.push('infinite');
   return parts.join(' ');
 }

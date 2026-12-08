@@ -4,6 +4,7 @@ import type { EngineConfig, EngineDialect, PersonalityFileInfo } from '@rcg/shar
 import { addBasicIniEntry } from '@rcg/shared';
 import { readBoundedText, resolveInRoots, writeBoundedText } from '../security/pathGuard';
 import { getOfficialByFileName, getOfficialSpecByFileName, listOfficialByDialect, renderOfficialPersonalityFile } from './officialRegistry';
+import { findMaiaWeightFile, getMaiaSearchDirs } from './maiaPersonalities';
 
 export interface PersonalityRoots {
   /** Dossier personalities/ du moteur (peut être absent) */
@@ -12,6 +13,8 @@ export interface PersonalityRoots {
   appDir: string;
   /** Dialecte du moteur pour enrichir les personnalités officielles */
   dialect?: EngineDialect;
+  /** Dossiers candidats de poids Maia (.pb.gz) pour un moteur Lc0 */
+  lc0WeightDirs?: string[];
 }
 
 export class PersonalityRepository {
@@ -47,6 +50,19 @@ export class PersonalityRepository {
         out.push({
           fileName: meta.fileName,
           origin: meta.collection === 'grandmaster' ? 'engine' : 'app',
+          official: true,
+          meta,
+        });
+      }
+    } else if (this.roots.dialect === 'lc0' && this.roots.lc0WeightDirs) {
+      for (const meta of listOfficialByDialect('lc0')) {
+        if (!meta.weightFileName || !findMaiaWeightFile(meta.weightFileName, this.roots.lc0WeightDirs)) continue;
+        const key = meta.fileName.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          fileName: meta.fileName,
+          origin: 'app',
           official: true,
           meta,
         });
@@ -103,6 +119,7 @@ export function createEnginePersonalityRepo(appPersonalitiesDir: string, cfg: En
     ...(engineDir ? { engineDir } : {}),
     appDir: path.join(appPersonalitiesDir, cfg.dialect),
     dialect: cfg.dialect,
+    ...(cfg.dialect === 'lc0' ? { lc0WeightDirs: getMaiaSearchDirs(cfg, path.dirname(appPersonalitiesDir)) } : {}),
   });
 }
 

@@ -3,6 +3,8 @@ import type { EngineConfig, EngineDialect, UciOption } from '@rcg/shared';
 import { api, type InspectResult } from '../../services/apiClient';
 import { PathPickerInput } from '../ui/FilePickerModal';
 import { Icon } from '../ui/Icon';
+import { EngineInstallerTab } from './EngineInstallerTab';
+import { Lc0DiagnosticPanel } from './Lc0DiagnosticPanel';
 
 interface Props { engines: EngineConfig[]; onChanged: () => void | Promise<void>; onClose: () => void }
 
@@ -10,6 +12,7 @@ const DIALECTS: Array<[EngineDialect, string]> = [
   ['rodent4', 'Rodent IV'],
   ['rodent5', 'Rodent V'],
   ['stockfish', 'Stockfish'],
+  ['lc0', 'Lc0 (Leela Chess Zero)'],
   ['generic-uci', 'Autre moteur UCI'],
 ];
 
@@ -17,10 +20,12 @@ const DIALECT_LABEL: Record<EngineDialect, string> = {
   rodent4: 'Rodent IV',
   rodent5: 'Rodent V (alloptions activé)',
   stockfish: 'Stockfish',
+  lc0: 'Lc0 (Leela Chess Zero)',
   'generic-uci': 'Autre moteur UCI',
 };
 
 export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
+  const [tab, setTab] = useState<'configured' | 'install'>('configured');
   const [name, setName] = useState('');
   const [path, setPath] = useState('');
   const [dialect, setDialect] = useState<EngineDialect>('rodent4');
@@ -37,7 +42,7 @@ export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
     try {
       const cfg = await api.addEngine({
         name: name.trim() || path.split('/').pop() || 'Moteur', binaryPath: path.trim(), args: [], dialect,
-        ...(dialect !== 'stockfish' && dir.trim() ? { personalitiesDir: dir.trim() } : {}),
+        ...(dialect !== 'stockfish' && dialect !== 'lc0' && dir.trim() ? { personalitiesDir: dir.trim() } : {}),
         ...(dialect === 'rodent5' && allOptions ? { allOptions: true } : {}),
       });
       setName(''); setPath(''); setDir('');
@@ -83,6 +88,34 @@ export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" role="dialog" aria-label="Gestionnaire de moteurs" onClick={(e) => e.stopPropagation()}>
         <header className="modal-head"><h2>Moteurs UCI</h2><button onClick={onClose} aria-label="Fermer"><Icon name="close" size={16} /></button></header>
+        <div className="row" role="tablist" aria-label="Gestion des moteurs" style={{ marginBottom: 14, borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'configured'}
+            className={tab === 'configured' ? 'primary' : undefined}
+            onClick={() => setTab('configured')}
+          >
+            <Icon name="engine" size={14} /> Moteurs configurés ({engines.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'install'}
+            className={tab === 'install' ? 'primary' : undefined}
+            onClick={() => setTab('install')}
+          >
+            <Icon name="download" size={14} /> Télécharger & installer
+          </button>
+        </div>
+        {tab === 'install' ? (
+          <>
+            <Lc0DiagnosticPanel onChanged={onChanged} />
+            <EngineInstallerTab engines={engines} onChanged={onChanged} />
+          </>
+        ) : (
+          <>
+        <Lc0DiagnosticPanel onChanged={onChanged} onOpenInstaller={() => setTab('install')} />
         <section>
           <h3>Ajouter un moteur</h3>
           <div className="form-grid">
@@ -95,7 +128,7 @@ export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
                 {DIALECTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </label>
-            {dialect !== 'stockfish' && (
+            {dialect !== 'stockfish' && dialect !== 'lc0' && (
               <label>Dossier personalities/ (optionnel)
                 <PathPickerInput mode="dir" value={dir} onChange={setDir} placeholder="détecté à côté du binaire" title="Choisir le dossier personalities/" />
               </label>
@@ -148,13 +181,16 @@ export function EngineManagerModal({ engines, onChanged, onClose }: Props) {
             />
           )}
         </section>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
 const COMMON_OPTIONS = new Set([
-  'threads', 'hash', 'move overhead', 'skill level', 'uci_limitstrength', 'uci_elo', 'uci_showwdl', 'ponder', 'syzygypath',
+  'threads', 'hash', 'move overhead', 'moveoverheadms', 'skill level', 'uci_limitstrength', 'uci_elo', 'uci_showwdl', 'ponder', 'syzygypath',
+  'weightsfile', 'backend', 'nncachesize',
 ]);
 
 function InspectView({
@@ -184,6 +220,16 @@ function InspectView({
                   <label className="check" key={o.name}>
                     <input type="checkbox" checked={checked} onChange={(e) => onOptChange(o.name, e.target.checked ? 'true' : 'false')} />
                     {o.name}
+                  </label>
+                );
+              }
+              if (o.type === 'combo' && o.vars && o.vars.length > 0) {
+                return (
+                  <label key={o.name}>
+                    {o.name}
+                    <select value={val || o.default || ''} onChange={(e) => onOptChange(o.name, e.target.value)}>
+                      {o.vars.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
                   </label>
                 );
               }

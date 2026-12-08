@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientMessage, ServerMessage } from '@rcg/shared';
@@ -23,7 +24,7 @@ export function attachWebSocket(server: Server, store: EngineStore, appPersonali
       const out: Array<[string, string]> = [];
       for (const l of parsePersonality(repo.read(file)).lines) if (l.kind === 'option') out.push([l.name, l.value]);
       return out;
-    });
+    }, path.dirname(appPersonalitiesDir));
     const reviewer = new GameReviewer((id) => store.get(id), send);
     // Sérialise les messages de partie pour préserver l'ordre ; les contrôles de bilan
     // restent hors file bloquante pour permettre une annulation immédiate (`review.stop`).
