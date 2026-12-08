@@ -48,6 +48,10 @@ export function ChessBoard2D(p: BoardViewProps) {
   const [promo, setPromo] = useState<{ from: string; to: string } | null>(null);
   const pieces = useMemo(() => parseFenPieces(p.fen), [p.fen]);
   const byPiece = useMemo(() => new Map(pieces.map((pc) => [pc.square, pc])), [pieces]);
+  const highlightsBySquare = useMemo(
+    () => new Map((p.squareHighlights ?? []).map((h) => [h.square, h])),
+    [p.squareHighlights],
+  );
   const targets = useMemo(() => new Set(selected ? p.legalTargets(selected) : []), [selected, p]);
 
   const stopAnimations = () => {
@@ -293,11 +297,50 @@ export function ChessBoard2D(p: BoardViewProps) {
           const sq = xyToSquare(x, y, p.orientation) as string;
           const dark = isSquareDark(sq);
           const hl = p.lastMove && (p.lastMove.from === sq || p.lastMove.to === sq);
+          const customHl = highlightsBySquare.get(sq);
           const isHoverTarget = dragUi !== null && dragUi.hoverSquare === sq && sq !== dragUi.from;
           const isLegalHover = isHoverTarget && targets.has(sq);
           return (
             <g key={sq}>
               <rect x={x} y={y} width={1} height={1} fill={dark ? theme.darkSquare : theme.lightSquare} />
+              {customHl && (
+                <>
+                  <rect
+                    x={x}
+                    y={y}
+                    width={1}
+                    height={1}
+                    fill={customHl.color}
+                    fillOpacity={customHl.opacity ?? 0.34}
+                    style={{ pointerEvents: 'none' }}
+                  />
+                  {customHl.badge && (
+                    <g style={{ pointerEvents: 'none' }}>
+                      <rect
+                        x={x + 0.62}
+                        y={y + 0.04}
+                        width={0.34}
+                        height={0.22}
+                        rx={0.05}
+                        fill="rgba(9, 10, 13, 0.82)"
+                        stroke={customHl.color}
+                        strokeWidth={0.025}
+                      />
+                      <text
+                        x={x + 0.79}
+                        y={y + 0.16}
+                        fontSize={0.14}
+                        fontWeight={700}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fill="#f2ede4"
+                      >
+                        {customHl.badge}
+                      </text>
+                    </g>
+                  )}
+                </>
+              )}
               {hl && <rect x={x} y={y} width={1} height={1} fill={theme.lastMoveHighlight} />}
               {p.checkSquare === sq && <rect x={x} y={y} width={1} height={1} fill={theme.checkHighlight} />}
               {selected === sq && <rect x={x} y={y} width={1} height={1} fill={theme.lastMoveHighlight} />}

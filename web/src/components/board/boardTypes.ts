@@ -2,8 +2,21 @@ import type { PieceColor, PieceType } from '@rcg/shared';
 
 export const ARROW_PALETTE = ['#22c55e', '#38bdf8', '#f59e0b', '#a78bfa'] as const;
 
+export type ArrowTone = 'best' | 'alt' | 'danger' | 'missed';
+
+export const ARROW_TONE_COLORS: Readonly<Record<ArrowTone, string>> = {
+  best: '#22c55e',
+  alt: '#38bdf8',
+  missed: '#f59e0b',
+  danger: '#ef4444',
+};
+
 export function arrowColor(rank: number): string {
   return ARROW_PALETTE[Math.min(Math.max(0, rank), ARROW_PALETTE.length - 1)] as string;
+}
+
+export function arrowSpecColor(a: Pick<ArrowSpec, 'rank' | 'tone'>): string {
+  return a.tone ? ARROW_TONE_COLORS[a.tone] : arrowColor(a.rank);
 }
 
 export interface ArrowSpec {
@@ -11,11 +24,22 @@ export interface ArrowSpec {
   to: string;
   /** 0 = meilleure ligne, plus grand = moins prioritaire */
   rank: number;
+  /** Tonalité sémantique optionnelle (prioritaire sur `rank` pour la couleur) */
+  tone?: ArrowTone;
   /** Étiquette courte affichée sur la flèche (ex. coup SAN `Nc3`, `f3`) */
   label?: string;
 }
 
 export interface BoardMove { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }
+
+export interface SquareHighlight {
+  square: string;
+  color: string;
+  /** Opacité de remplissage (défaut 0.34). */
+  opacity?: number;
+  /** Étiquette courte affichée en coin haut-droit (ex. "+2", "d4"). */
+  badge?: string;
+}
 
 /** Contrat commun aux plateaux 2D et 3D. */
 export interface BoardViewProps {
@@ -28,6 +52,8 @@ export interface BoardViewProps {
   lastMove: { from: string; to: string } | null;
   checkSquare: string | null;
   arrows: ArrowSpec[];
+  /** Surlignages pédagogiques de cases (carte de contrôle du centre, avant-postes, etc.). */
+  squareHighlights?: readonly SquareHighlight[];
   interactive: boolean;
   /** Cases de destination légales depuis une case (pour surbrillance) */
   legalTargets: (from: string) => string[];

@@ -8,6 +8,8 @@ import { remaining } from './domain/clockController';
 import { api } from './services/apiClient';
 import { useChessApp, type GameSettings, type SideConfig } from './state/useChessApp';
 import { useGameReview } from './state/useGameReview';
+import { usePvPreview } from './state/usePvPreview';
+import { analyzePositionDangers } from './domain/tacticalThreats';
 import { useOpenings } from './state/useOpenings';
 import { useOpeningTrainer } from './state/useOpeningTrainer';
 import { useEndgameTrainer } from './state/useEndgameTrainer';
@@ -37,6 +39,14 @@ import { CompetitionPanel } from './components/competition/CompetitionPanel';
 import { PuzzlePanel } from './components/puzzles/PuzzlePanel';
 import { OpeningTrainerPanel } from './components/openings/OpeningTrainerPanel';
 import { EndgameTrainerPanel } from './components/endgames/EndgameTrainerPanel';
+import { LearnSubNav, type LearnTab } from './components/learn/LearnSubNav';
+import { CenterControlPanel } from './components/learn/CenterControlPanel';
+import { MatingPatternsPanel } from './components/learn/MatingPatternsPanel';
+import { PositionJudgePanel } from './components/learn/PositionJudgePanel';
+import { TacticsStrategyPanel } from './components/learn/TacticsStrategyPanel';
+import { LearnArticlesPanel } from './components/learn/LearnArticlesPanel';
+import { CoachModePanel } from './components/learn/CoachModePanel';
+import { useLearnHub } from './state/useLearnHub';
 import { GameViewerPanel } from './components/viewer/GameViewerPanel';
 import { AnnotatedMoveList } from './components/viewer/AnnotatedMoveList';
 import { GuessMoveControls } from './components/viewer/GuessMoveControls';
@@ -46,7 +56,7 @@ import { DEFAULT_PIECE_STYLE_ID } from './themes/pieceStyles';
 import { DEFAULT_PIECE_MODEL_2D_ID } from './themes/pieceModels2d';
 import { DEFAULT_PIECE_MODEL_ID, getPieceModel } from './themes/pieceModelRegistry';
 
-type View = 'game' | 'viewer' | 'mates' | 'openings' | 'endgames' | 'puzzles' | 'competition' | 'studio';
+type View = 'game' | 'viewer' | 'mates' | 'learn' | 'puzzles' | 'competition' | 'studio';
 type GameTab = 'match' | 'moves' | 'review' | 'advisor' | 'history';
 
 function readPref(key: string, fallback: string): string {
@@ -58,6 +68,7 @@ function writePref(key: string, value: string): void {
 
 export function App() {
   const [view, setView] = useState<View>('game');
+  const [learnTab, setLearnTab] = useState<LearnTab>('coach');
   const [gameTab, setGameTab] = useState<GameTab>('match');
   const [activeCompetition, setActiveCompetition] = useState<{ id: string; opponent: CompetitionOpponent } | null>(null);
   const [inspectedMeta, setInspectedMeta] = useState<OfficialPersonalityMeta | null>(null);
@@ -73,14 +84,15 @@ export function App() {
   const [openingPrefs, setOpeningPrefs] = useState<AppOpeningPrefs>(() => loadOpeningPrefs());
   const updateOpeningPrefs = (next: AppOpeningPrefs) => { setOpeningPrefs(next); saveOpeningPrefs(next); };
   const puzzles = usePuzzleMode(view === 'puzzles');
-  const trainer = useOpeningTrainer(view === 'openings', openings.index, {
+  const trainer = useOpeningTrainer(view === 'learn' && learnTab === 'openings', openings.index, {
     prefs: openingPrefs,
     engineHint: app.advisorHint,
     engineHintLoading: app.advisorLoading,
     hasAdvisorEngine: Boolean(app.advisorEngineId),
     onRequestEngineAdvice: (g) => app.actions.requestHint(undefined, g),
   });
-  const endgames = useEndgameTrainer(view === 'endgames', app.engines);
+  const endgames = useEndgameTrainer(view === 'learn' && learnTab === 'endgames', app.engines);
+  const learn = useLearnHub(view === 'learn', learnTab, app.ws, app.engines, openings.index);
 
   const [puzzleFlipId, setPuzzleFlipId] = useState<string | null>(null);
   const [trainerFlipped, setTrainerFlipped] = useState(false);
@@ -120,6 +132,8 @@ export function App() {
   const { orientation, setOrientation } = app;
   const currentOpening = useMemo(() => detectOpening(openings.index, game), [openings.index, game]);
   const review = useGameReview({ ws: app.ws, engines: app.engines, game, openingIndex: openings.index });
+  const gameKey = `${game.startFen}|${game.moves.map((m) => m.uci).join(' ')}`;
+  const pvPreview = usePvPreview(gameKey, game.ply);
 
   const startStandardGame = (overrideSettings?: GameSettings, preferredOrientation?: 'w' | 'b') => {
     setActiveCompetition(null);
@@ -232,20 +246,29 @@ export function App() {
   }, [activeCompetition, app.phase, app.status.result, app.undoUsed, settings.white, settings.black, game]);
 
   const gameArrows = useMemo(() => {
+    if (view === 'game' && pvPreview.boardOverlay) {
+      return pvPreview.boardOverlay.arrows;
+    }
     if (!app.showArrows) return [];
     const merged = [...app.arrows];
     if (view === 'game' && !app.analysisOn && review.report) {
       const nextRev = review.movesByPly.get(game.ply + 1);
       if (
         nextRev &&
-        (nextRev.classification === 'inaccuracy' || nextRev.classification === 'mistake' || nextRev.classification === 'blunder') &&
+        (nextRev.missedOpportunity || nextRev.classification === 'inaccuracy' || nextRev.classification === 'mistake' || nextRev.classification === 'blunder') &&
         nextRev.bestMoveUci &&
         nextRev.bestMoveUci.length >= 4
       ) {
         const from = nextRev.bestMoveUci.slice(0, 2);
         const to = nextRev.bestMoveUci.slice(2, 4);
         if (!merged.some((a) => a.from === from && a.to === to)) {
-          merged.push({ from, to, rank: 0, ...(nextRev.bestMoveSan ? { label: nextRev.bestMoveSan } : {}) });
+          merged.push({
+            from,
+            to,
+            rank: 0,
+            tone: nextRev.missedOpportunity ? 'missed' : 'best',
+            ...(nextRev.bestMoveSan ? { label: nextRev.bestMoveSan } : {}),
+          });
         }
       }
       const curRev = review.movesByPly.get(game.ply);
@@ -258,8 +281,26 @@ export function App() {
         const from = curRev.refutationUci.slice(0, 2);
         const to = curRev.refutationUci.slice(2, 4);
         if (!merged.some((a) => a.from === from && a.to === to)) {
-          merged.push({ from, to, rank: 2 });
+          merged.push({ from, to, rank: 2, tone: 'danger' });
         }
+      }
+      // Flèche de danger principal sur la position (si pas déjà couvert par une réfutation)
+      const curDangers = analyzePositionDangers({
+        fen: fenAt(game),
+        plyEval: review.report.plies[game.ply] ?? null,
+        currentMove: curRev ?? null,
+      });
+      const topDanger = [...curDangers.white, ...curDangers.black].find(
+        (d) => (d.severity === 'critical' || d.severity === 'high') && d.arrow,
+      );
+      if (topDanger?.arrow && !merged.some((a) => a.from === topDanger.arrow!.from && a.to === topDanger.arrow!.to)) {
+        merged.push({
+          from: topDanger.arrow.from,
+          to: topDanger.arrow.to,
+          rank: 2,
+          tone: 'danger',
+          ...(topDanger.arrow.label ? { label: topDanger.arrow.label } : {}),
+        });
       }
     }
     if (!openingPrefs.guideInGame || !openingPrefs.showOpeningArrows || activeCompetition || app.humanSide === null) {
@@ -276,7 +317,7 @@ export function App() {
       }
     });
     return merged;
-  }, [view, app.showArrows, app.analysisOn, review.report, review.movesByPly, openingPrefs.guideInGame, openingPrefs.showOpeningArrows, activeCompetition, app.humanSide, app.arrows, openings.index, game]);
+  }, [view, pvPreview.boardOverlay, app.showArrows, app.analysisOn, review.report, review.movesByPly, openingPrefs.guideInGame, openingPrefs.showOpeningArrows, activeCompetition, app.humanSide, app.arrows, openings.index, game]);
 
   useEffect(() => {
     const onKeyDown = (e: { code: string; target: EventTarget | null }) => {
@@ -290,13 +331,13 @@ export function App() {
         else if (e.code === 'ArrowRight' && puzzles.session) puzzles.actions.gotoPly(puzzles.session.game.ply + 1);
         return;
       }
-      if (view === 'openings') {
+      if (view === 'learn' && learnTab === 'openings') {
         if (e.code === 'KeyF') setTrainerFlipped((cur) => !cur);
         else if (e.code === 'ArrowLeft' && trainer.session) trainer.actions.gotoPly(trainer.session.game.ply - 1);
         else if (e.code === 'ArrowRight' && trainer.session) trainer.actions.gotoPly(trainer.session.game.ply + 1);
         return;
       }
-      if (view === 'endgames') {
+      if (view === 'learn' && learnTab === 'endgames') {
         if (e.code === 'KeyF') setEndgameFlipped((cur) => !cur);
         else if (e.code === 'ArrowLeft' && endgames.session) endgames.actions.gotoPly(endgames.session.game.ply - 1);
         else if (e.code === 'ArrowRight' && endgames.session) endgames.actions.gotoPly(endgames.session.game.ply + 1);
@@ -316,20 +357,32 @@ export function App() {
         }
         return;
       }
+      if (pvPreview.preview) {
+        if (e.code === 'Escape') pvPreview.actions.closePreview();
+        else if (e.code === 'ArrowLeft') pvPreview.actions.prevStep();
+        else if (e.code === 'ArrowRight') pvPreview.actions.nextStep();
+        else if (e.code === 'Home') pvPreview.actions.firstStep();
+        else if (e.code === 'End') pvPreview.actions.lastStep();
+        else if (e.code === 'KeyF') setOrientation(orientation === 'w' ? 'b' : 'w');
+        return;
+      }
       if (e.code === 'KeyF') setOrientation(orientation === 'w' ? 'b' : 'w');
       else if (e.code === 'ArrowLeft') actions.gotoPly(game.ply - 1);
       else if (e.code === 'ArrowRight') actions.gotoPly(game.ply + 1);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, orientation, setOrientation, actions, game.ply, puzzles.session, puzzles.actions, trainer.session, trainer.actions, endgames.session, endgames.actions, viewer.actions, viewer.setOrientation, viewer.viewerMode, mates.actions]);
+  }, [view, learnTab, orientation, setOrientation, actions, game.ply, pvPreview.preview, pvPreview.actions, puzzles.session, puzzles.actions, trainer.session, trainer.actions, endgames.session, endgames.actions, viewer.actions, viewer.setOrientation, viewer.viewerMode, mates.actions]);
 
   const inPuzzles = view === 'puzzles';
-  const inOpenings = view === 'openings';
-  const inEndgames = view === 'endgames';
+  const inLearn = view === 'learn';
+  const inOpenings = inLearn && learnTab === 'openings';
+  const inEndgames = inLearn && learnTab === 'endgames';
+  const inLearnModule = inLearn && learn.board !== null;
   const inViewer = view === 'viewer';
   const inMates = view === 'mates';
   const inStudio = view === 'studio';
+  const lBoard = inLearnModule ? learn.board : null;
   const pBoard = puzzles.board;
   const tBoard = trainer.board;
   const eBoard = endgames.board;
@@ -351,38 +404,45 @@ export function App() {
     ? (endgameFlipped ? (eBoard.orientation === 'w' ? 'b' : 'w') : eBoard.orientation)
     : 'w';
 
-  const gameFen = app.pendingMove ? app.pendingMove.fenAfter : fenAt(game);
-  const gameTurn = app.pendingMove ? app.pendingMove.turnAfter : turnAt(game);
-  const gameLastMove = app.pendingMove
-    ? { from: app.pendingMove.from, to: app.pendingMove.to }
-    : (game.ply > 0 ? (game.moves[game.ply - 1] as { from: string; to: string }) : null);
-  const gameInCheck = app.pendingMove ? app.pendingMove.inCheckAfter : statusAt(game).inCheck;
+  const activePvOverlay = view === 'game' ? pvPreview.boardOverlay : null;
+  const gameFen = activePvOverlay ? activePvOverlay.fen : app.pendingMove ? app.pendingMove.fenAfter : fenAt(game);
+  const gameTurn = activePvOverlay ? activePvOverlay.turn : app.pendingMove ? app.pendingMove.turnAfter : turnAt(game);
+  const gameLastMove = activePvOverlay
+    ? activePvOverlay.lastMove
+    : app.pendingMove
+      ? { from: app.pendingMove.from, to: app.pendingMove.to }
+      : (game.ply > 0 ? (game.moves[game.ply - 1] as { from: string; to: string }) : null);
+  const gameInCheck = activePvOverlay ? activePvOverlay.inCheck : app.pendingMove ? app.pendingMove.inCheckAfter : statusAt(game).inCheck;
 
-  const fen = inPuzzles ? (pBoard?.fen ?? START_FEN) : inOpenings ? (tBoard?.fen ?? START_FEN) : inEndgames ? (eBoard?.fen ?? START_FEN) : inMates ? (mBoard?.fen ?? START_FEN) : inViewer ? vFen : gameFen;
-  const turn = inPuzzles ? (pBoard?.turn ?? 'w') : inOpenings ? (tBoard?.turn ?? 'w') : inEndgames ? (eBoard?.turn ?? 'w') : inMates ? (mBoard?.turn ?? 'w') : inViewer ? vTurn : gameTurn;
+  const fen = inPuzzles ? (pBoard?.fen ?? START_FEN) : inOpenings ? (tBoard?.fen ?? START_FEN) : inEndgames ? (eBoard?.fen ?? START_FEN) : lBoard ? lBoard.fen : inMates ? (mBoard?.fen ?? START_FEN) : inViewer ? vFen : gameFen;
+  const turn = inPuzzles ? (pBoard?.turn ?? 'w') : inOpenings ? (tBoard?.turn ?? 'w') : inEndgames ? (eBoard?.turn ?? 'w') : lBoard ? lBoard.turn : inMates ? (mBoard?.turn ?? 'w') : inViewer ? vTurn : gameTurn;
   const lastMove = inPuzzles
     ? (pBoard?.lastMove ?? null)
     : inOpenings
       ? (tBoard?.lastMove ?? null)
       : inEndgames
         ? (eBoard?.lastMove ?? null)
-        : inMates
-          ? (mBoard?.lastMove ?? null)
-          : inViewer
-            ? vLastMove
-            : gameLastMove;
+        : lBoard
+          ? lBoard.lastMove
+          : inMates
+            ? (mBoard?.lastMove ?? null)
+            : inViewer
+              ? vLastMove
+              : gameLastMove;
   const checkSquare = inPuzzles
     ? (pBoard?.status.inCheck ? findKingSquare(fen, turn) : null)
     : inOpenings
       ? (tBoard?.status.inCheck ? findKingSquare(fen, turn) : null)
       : inEndgames
         ? (eBoard?.status.inCheck ? findKingSquare(fen, turn) : null)
-        : inMates
-          ? (mBoard?.inCheck ? findKingSquare(fen, turn) : null)
-          : inViewer
-            ? ((vBoard ? vBoard.inCheck : Boolean(vNode?.inCheck)) ? findKingSquare(fen, turn) : null)
-            : (gameInCheck ? findKingSquare(fen, turn) : null);
-  const boardOrientation = inPuzzles ? puzzleOrientation : inOpenings ? trainerOrientation : inEndgames ? endgameOrientation : inMates ? mates.orientation : inViewer ? viewer.orientation : orientation;
+        : lBoard
+          ? (lBoard.inCheck ? findKingSquare(fen, turn) : null)
+          : inMates
+            ? (mBoard?.inCheck ? findKingSquare(fen, turn) : null)
+            : inViewer
+              ? ((vBoard ? vBoard.inCheck : Boolean(vNode?.inCheck)) ? findKingSquare(fen, turn) : null)
+              : (gameInCheck ? findKingSquare(fen, turn) : null);
+  const boardOrientation = inPuzzles ? puzzleOrientation : inOpenings ? trainerOrientation : inEndgames ? endgameOrientation : lBoard ? lBoard.orientation : inMates ? mates.orientation : inViewer ? viewer.orientation : orientation;
   const showArrowsToggle = (view === 'game' && !activeCompetition) || allowViewerAnalysis;
   const engineName = (id?: string) => app.engines.find((e) => e.id === id)?.name ?? 'Moteur';
 
@@ -435,7 +495,7 @@ export function App() {
   const currentResultKey = app.status.result !== '*'
     ? `${game.startFen}:${game.moves.length}:${app.status.result}:${app.status.reason ?? ''}`
     : null;
-  const showResultModal = !inPuzzles && !inOpenings && !inEndgames && !inMates && !inViewer
+  const showResultModal = !inPuzzles && !inLearn && !inMates && !inViewer
     && currentResultKey !== null
     && game.ply === game.moves.length
     && dismissedResultKey !== currentResultKey;
@@ -522,17 +582,14 @@ export function App() {
         <div className="sidebar-divider" />
 
         <div className="sidebar-section">
+          <button type="button" className={view === 'learn' ? 'on' : ''} onClick={() => setView('learn')} aria-current={view === 'learn' || undefined}>
+            <Icon name="learn" size={17} />Apprendre
+          </button>
           <button type="button" className={view === 'viewer' ? 'on' : ''} onClick={() => setView('viewer')} aria-current={view === 'viewer' || undefined}>
             <Icon name="database" size={17} />Bases
           </button>
           <button type="button" className={view === 'mates' ? 'on' : ''} onClick={() => setView('mates')} aria-current={view === 'mates' || undefined}>
             <Icon name="crown" size={17} />Mats
-          </button>
-          <button type="button" className={view === 'openings' ? 'on' : ''} onClick={() => setView('openings')} aria-current={view === 'openings' || undefined}>
-            <Icon name="book" size={17} />Ouvertures
-          </button>
-          <button type="button" className={view === 'endgames' ? 'on' : ''} onClick={() => setView('endgames')} aria-current={view === 'endgames' || undefined}>
-            <Icon name="endgame" size={17} />Finales
           </button>
           <button type="button" className={view === 'puzzles' ? 'on' : ''} onClick={() => setView('puzzles')} aria-current={view === 'puzzles' || undefined}>
             <Icon name="puzzle" size={17} />Problèmes
@@ -587,6 +644,36 @@ export function App() {
                 </button>
               </div>
             )}
+            {view === 'game' && pvPreview.preview && (
+              <div className="banner" role="status" aria-live="polite" style={{ gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <span className="small">
+                  <strong>Aperçu variante</strong> · {pvPreview.preview.title}{' '}
+                  <span className="mono muted">
+                    ({pvPreview.preview.stepIndex}/{pvPreview.preview.steps.length})
+                  </span>
+                </span>
+                <div className="row" style={{ gap: 4 }}>
+                  <button type="button" className="btn-compact" disabled={pvPreview.preview.stepIndex <= 0} onClick={pvPreview.actions.firstStep} title="Début de variante">
+                    <Icon name="first" size={13} />
+                  </button>
+                  <button type="button" className="btn-compact" disabled={pvPreview.preview.stepIndex <= 0} onClick={pvPreview.actions.prevStep} title="Coup précédent (←)">
+                    <Icon name="prev" size={13} />
+                  </button>
+                  <button type="button" className="btn-compact primary" onClick={pvPreview.actions.toggleAutoPlay} title={pvPreview.preview.autoPlaying ? 'Pause' : 'Lire jusqu’au bout'}>
+                    <Icon name={pvPreview.preview.autoPlaying ? 'pause' : 'play'} size={12} />
+                  </button>
+                  <button type="button" className="btn-compact" disabled={pvPreview.preview.stepIndex >= pvPreview.preview.steps.length} onClick={pvPreview.actions.nextStep} title="Coup suivant (→)">
+                    <Icon name="next" size={13} />
+                  </button>
+                  <button type="button" className="btn-compact" disabled={pvPreview.preview.stepIndex >= pvPreview.preview.steps.length} onClick={pvPreview.actions.lastStep} title="Fin de variante">
+                    <Icon name="last" size={13} />
+                  </button>
+                  <button type="button" className="btn-compact" onClick={pvPreview.actions.closePreview} title="Revenir à la partie (Échap)">
+                    <Icon name="close" size={13} /> Retour
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="board-wrap">
               {!inPuzzles && !inOpenings && !inEndgames && !inMates && (!inViewer || allowViewerAnalysis) && (
                 <EvalBar score={effectiveEvalView?.score ?? null} turn={effectiveEvalView?.turn ?? turn} orientation={boardOrientation} />
@@ -623,6 +710,16 @@ export function App() {
                     ms={0}
                     showClock={false}
                     thinking={endgames.opponentThinking}
+                  />
+                ) : lBoard ? (
+                  <PlayerBanner
+                    name={lBoard.topBannerTitle}
+                    side={boardOrientation === 'w' ? 'b' : 'w'}
+                    kind="engine"
+                    active={false}
+                    ms={0}
+                    showClock={false}
+                    thinking={false}
                   />
                 ) : inMates ? (
                   <PlayerBanner
@@ -683,6 +780,8 @@ export function App() {
                       setTrainerFlipped((cur) => !cur);
                     } else if (inEndgames) {
                       setEndgameFlipped((cur) => !cur);
+                    } else if (lBoard) {
+                      lBoard.onFlip();
                     } else if (inMates) {
                       mates.actions.toggleFlip();
                     } else if (inViewer) {
@@ -692,12 +791,13 @@ export function App() {
                     }
                   }}
                   fen={fen} orientation={boardOrientation} lastMove={lastMove} checkSquare={checkSquare}
-                  arrows={inPuzzles ? (pBoard?.arrows ?? []) : inOpenings ? (tBoard?.arrows ?? []) : inEndgames ? (eBoard?.arrows ?? []) : inMates ? (mBoard?.arrows ?? []) : inViewer ? (vBoard ? vBoard.arrows : app.arrows) : gameArrows}
-                  interactive={inPuzzles ? Boolean(pBoard?.interactive) : inOpenings ? Boolean(tBoard?.interactive) : inEndgames ? Boolean(eBoard?.interactive) : inMates ? Boolean(mBoard?.interactive) : inViewer ? Boolean(vBoard?.interactive) : (app.humanSide !== null && !app.moveChecking && !app.pendingMoveWarning)}
-                  humanSide={inPuzzles ? (pBoard?.humanSide ?? null) : inOpenings ? (tBoard?.humanSide ?? null) : inEndgames ? (eBoard?.humanSide ?? null) : inMates ? (mBoard?.humanSide ?? null) : inViewer ? (vBoard?.humanSide ?? null) : app.humanSide}
-                  legalTargets={inPuzzles ? (pBoard?.legalTargets ?? (() => [])) : inOpenings ? (tBoard?.legalTargets ?? (() => [])) : inEndgames ? (eBoard?.legalTargets ?? (() => [])) : inMates ? (mBoard?.legalTargets ?? (() => [])) : inViewer ? (vBoard?.legalTargets ?? (() => [])) : app.helpers.legalTargets}
-                  needsPromotion={inPuzzles ? (pBoard?.needsPromotion ?? (() => false)) : inOpenings ? (tBoard?.needsPromotion ?? (() => false)) : inEndgames ? (eBoard?.needsPromotion ?? (() => false)) : inMates ? (mBoard?.needsPromotion ?? (() => false)) : inViewer ? (vBoard?.needsPromotion ?? (() => false)) : app.helpers.needsPromotion}
-                  onMove={inPuzzles ? puzzles.actions.playMove : inOpenings ? trainer.actions.playMove : inEndgames ? endgames.actions.playMove : inMates ? mates.actions.playMove : inViewer ? viewer.actions.playGuessMove : actions.humanMove}
+                  arrows={inPuzzles ? (pBoard?.arrows ?? []) : inOpenings ? (tBoard?.arrows ?? []) : inEndgames ? (eBoard?.arrows ?? []) : lBoard ? lBoard.arrows : inMates ? (mBoard?.arrows ?? []) : inViewer ? (vBoard ? vBoard.arrows : app.arrows) : gameArrows}
+                  squareHighlights={lBoard ? lBoard.squareHighlights : undefined}
+                  interactive={inPuzzles ? Boolean(pBoard?.interactive) : inOpenings ? Boolean(tBoard?.interactive) : inEndgames ? Boolean(eBoard?.interactive) : lBoard ? lBoard.interactive : inMates ? Boolean(mBoard?.interactive) : inViewer ? Boolean(vBoard?.interactive) : (!activePvOverlay && app.humanSide !== null && !app.moveChecking && !app.pendingMoveWarning)}
+                  humanSide={inPuzzles ? (pBoard?.humanSide ?? null) : inOpenings ? (tBoard?.humanSide ?? null) : inEndgames ? (eBoard?.humanSide ?? null) : lBoard ? lBoard.humanSide : inMates ? (mBoard?.humanSide ?? null) : inViewer ? (vBoard?.humanSide ?? null) : app.humanSide}
+                  legalTargets={inPuzzles ? (pBoard?.legalTargets ?? (() => [])) : inOpenings ? (tBoard?.legalTargets ?? (() => [])) : inEndgames ? (eBoard?.legalTargets ?? (() => [])) : lBoard ? lBoard.legalTargets : inMates ? (mBoard?.legalTargets ?? (() => [])) : inViewer ? (vBoard?.legalTargets ?? (() => [])) : app.helpers.legalTargets}
+                  needsPromotion={inPuzzles ? (pBoard?.needsPromotion ?? (() => false)) : inOpenings ? (tBoard?.needsPromotion ?? (() => false)) : inEndgames ? (eBoard?.needsPromotion ?? (() => false)) : lBoard ? lBoard.needsPromotion : inMates ? (mBoard?.needsPromotion ?? (() => false)) : inViewer ? (vBoard?.needsPromotion ?? (() => false)) : app.helpers.needsPromotion}
+                  onMove={inPuzzles ? puzzles.actions.playMove : inOpenings ? trainer.actions.playMove : inEndgames ? endgames.actions.playMove : lBoard ? lBoard.onMove : inMates ? mates.actions.playMove : inViewer ? viewer.actions.playGuessMove : actions.humanMove}
                 />
 
                 {inPuzzles ? (
@@ -727,6 +827,16 @@ export function App() {
                     side={boardOrientation}
                     kind="human"
                     active={Boolean(eBoard?.interactive)}
+                    ms={0}
+                    showClock={false}
+                    thinking={false}
+                  />
+                ) : lBoard ? (
+                  <PlayerBanner
+                    name={lBoard.bottomBannerTitle}
+                    side={boardOrientation}
+                    kind="human"
+                    active={lBoard.interactive}
                     ms={0}
                     showClock={false}
                     thinking={false}
@@ -775,7 +885,7 @@ export function App() {
                   />
                 ) : bar(bottom)}
 
-                {!inPuzzles && !inOpenings && !inEndgames && !inMates && !inViewer && (
+                {!inPuzzles && !inLearn && !inMates && !inViewer && (
                   <MoveConfirmOverlay
                     checking={app.moveChecking}
                     warning={app.pendingMoveWarning}
@@ -921,8 +1031,10 @@ export function App() {
                       engines={app.engines}
                       engineId={review.engineId}
                       onEngineChange={review.setEngineId}
-                      preset={review.preset}
-                      onPresetChange={review.setPreset}
+                      timePerPlyMs={review.timePerPlyMs}
+                      onTimePerPlyChange={review.setTimePerPlyMs}
+                      multipv={review.multipv}
+                      onMultipvChange={review.setMultipv}
                       status={review.status}
                       progress={review.progress}
                       error={review.error}
@@ -932,6 +1044,11 @@ export function App() {
                       pgnMetadata={currentPgnMeta}
                       whiteName={nameOf(settings.white)}
                       blackName={nameOf(settings.black)}
+                      activePreview={pvPreview.preview}
+                      onOpenPreview={pvPreview.actions.openPreview}
+                      onGotoPreviewStep={pvPreview.actions.gotoStep}
+                      onTogglePreviewAutoPlay={pvPreview.actions.toggleAutoPlay}
+                      onClosePreview={pvPreview.actions.closePreview}
                       onStart={() => review.actions.startReview()}
                       onStop={review.actions.stopReview}
                       onGotoPly={actions.gotoPly}
@@ -1086,9 +1203,44 @@ export function App() {
                   />
                 )}
               </>
-            ) : view === 'openings' ? (
+            ) : view === 'learn' ? (
               <>
-                <OpeningTrainerPanel
+                <LearnSubNav active={learnTab} onChange={setLearnTab} />
+                {learnTab === 'coach' ? (
+                  <CoachModePanel
+                    engines={app.engines}
+                    game={learn.coach.game}
+                    status={learn.coach.status}
+                    currentOpening={learn.coach.currentOpening}
+                    playerColor={learn.coach.playerColor}
+                    coachStrength={learn.coach.coachStrength}
+                    opponentEngineId={learn.coach.opponentEngineId}
+                    hasAnalystEngine={Boolean(learn.coach.analystEngineId)}
+                    pauseOnMistake={learn.coach.pauseOnMistake}
+                    feedbacks={learn.coach.feedbacks}
+                    activeFeedback={learn.coach.activeFeedback}
+                    evaluating={learn.coach.evaluating}
+                    coachThinking={learn.coach.coachThinking}
+                    waitingToContinue={learn.coach.waitingToContinue}
+                    error={learn.coach.error}
+                    activePreview={learn.coach.pvPreview.preview}
+                    onOpenPreview={learn.coach.pvPreview.actions.openPreview}
+                    onGotoPreviewStep={learn.coach.pvPreview.actions.gotoStep}
+                    onTogglePreviewAutoPlay={learn.coach.pvPreview.actions.toggleAutoPlay}
+                    onClosePreview={learn.coach.pvPreview.actions.closePreview}
+                    onStartNew={learn.coach.actions.startNewSession}
+                    onStrengthChange={learn.coach.actions.setCoachStrength}
+                    onEngineChange={learn.coach.actions.setOpponentEngineId}
+                    onPauseOnMistakeChange={learn.coach.actions.setPauseOnMistake}
+                    onContinue={learn.coach.actions.continueCoachTurn}
+                    onUndo={learn.coach.actions.undoLastPlayerMove}
+                    onSelectFeedbackPly={learn.coach.actions.selectFeedbackPly}
+                    onDismissError={learn.coach.actions.dismissError}
+                    onOpenEngines={() => setShowEngines(true)}
+                  />
+                ) : learnTab === 'openings' ? (
+                  <>
+                    <OpeningTrainerPanel
                   loading={openings.loading}
                   error={openings.error}
                   totalOpenings={openings.index?.list.length ?? 0}
@@ -1144,10 +1296,10 @@ export function App() {
                     onGoto={trainer.actions.gotoPly}
                   />
                 )}
-              </>
-            ) : view === 'endgames' ? (
-              <>
-                <EndgameTrainerPanel
+                  </>
+                ) : learnTab === 'endgames' ? (
+                  <>
+                    <EndgameTrainerPanel
                   engines={app.engines}
                   group={endgames.group}
                   presetId={endgames.presetId}
@@ -1206,6 +1358,185 @@ export function App() {
                     game={endgames.session.game}
                     status={eBoard?.status ?? { result: '*', inCheck: false }}
                     onGoto={endgames.actions.gotoPly}
+                  />
+                )}
+                  </>
+                ) : learnTab === 'mates' ? (
+                  <MatingPatternsPanel
+                    pattern={learn.mates.pattern}
+                    patternIdx={learn.mates.patternIdx}
+                    mode={learn.mates.mode}
+                    demoStep={learn.mates.demoStep}
+                    status={learn.mates.status}
+                    showHint={learn.mates.showHint}
+                    masteredIds={learn.mates.masteredIds}
+                    onSelectPattern={learn.mates.actions.selectPattern}
+                    onModeChange={learn.mates.actions.changeMode}
+                    onStepDemoPrev={learn.mates.actions.stepDemoPrev}
+                    onStepDemoNext={learn.mates.actions.stepDemoNext}
+                    onResetDemo={learn.mates.actions.resetDemo}
+                    onToggleHint={learn.mates.actions.toggleHint}
+                    onReveal={learn.mates.actions.reveal}
+                    onRetry={learn.mates.actions.retry}
+                    onNextPattern={learn.mates.actions.nextPattern}
+                    onOpenLichessTheme={(themeId) => {
+                      const nextFilter = { ...puzzles.filter, theme: themeId };
+                      puzzles.setFilter(nextFilter);
+                      setView('puzzles');
+                      if (puzzles.dataset.loaded) void puzzles.actions.fetchNext(nextFilter);
+                    }}
+                    onOpenSi5Mates={() => setView('mates')}
+                    onPlayFromFen={(targetFen) => {
+                      const loaded = fromFen(targetFen);
+                      if (loaded) {
+                        setActiveCompetition(null);
+                        recordedHistoryMatchRef.current = matchCounterRef.current;
+                        actions.loadGame(loaded);
+                        setView('game');
+                        setGameTab('moves');
+                      }
+                    }}
+                  />
+                ) : learnTab === 'center' ? (
+                  <CenterControlPanel
+                    mode={learn.center.mode}
+                    scope={learn.center.scope}
+                    exercise={learn.center.exercise}
+                    exerciseIdx={learn.center.exerciseIdx}
+                    status={learn.center.status}
+                    showHint={learn.center.showHint}
+                    solvedIds={learn.center.solvedIds}
+                    centerReport={learn.center.centerReport}
+                    factors={learn.center.factors}
+                    currentGameFen={learn.center.board.fen}
+                    onModeChange={learn.center.actions.setMode}
+                    onScopeChange={learn.center.actions.setScope}
+                    onSelectExercise={learn.center.actions.selectExercise}
+                    onNextExercise={learn.center.actions.nextExercise}
+                    onToggleHint={learn.center.actions.toggleHint}
+                    onReveal={learn.center.actions.reveal}
+                    onRetry={learn.center.actions.retry}
+                    onImportCurrentGame={() => learn.center.actions.loadSandboxFen(fenAt(game))}
+                    onResetSandbox={learn.center.actions.resetSandbox}
+                    onPlayFromFen={(targetFen) => {
+                      const loaded = fromFen(targetFen);
+                      if (loaded) {
+                        setActiveCompetition(null);
+                        recordedHistoryMatchRef.current = matchCounterRef.current;
+                        actions.loadGame(loaded);
+                        setView('game');
+                        setGameTab('moves');
+                      }
+                    }}
+                  />
+                ) : learnTab === 'judge' ? (
+                  <PositionJudgePanel
+                    source={learn.judge.source}
+                    curatedIdx={learn.judge.curatedIdx}
+                    position={learn.judge.position}
+                    dbInfo={learn.judge.dbInfo}
+                    si5Eco={learn.judge.si5Eco}
+                    si5MinElo={learn.judge.si5MinElo}
+                    loadingPos={learn.judge.loadingPos}
+                    error={learn.judge.error}
+                    selectedVerdict={learn.judge.selectedVerdict}
+                    selectedFactor={learn.judge.selectedFactor}
+                    candidateMove={learn.judge.candidateMove}
+                    revealed={learn.judge.revealed}
+                    stats={learn.judge.stats}
+                    engineEval={learn.judge.engineEval}
+                    evaluating={learn.judge.evaluating}
+                    hasEngine={learn.judge.hasEngine}
+                    actualVerdict={learn.judge.actualVerdict}
+                    factors={learn.judge.factors}
+                    dangers={learn.judge.dangers}
+                    pvLinesSan={learn.judge.pvLinesSan}
+                    previewLineIdx={learn.judge.previewLineIdx}
+                    onSi5EcoChange={learn.judge.actions.setSi5Eco}
+                    onSi5MinEloChange={learn.judge.actions.setSi5MinElo}
+                    onSelectVerdict={learn.judge.actions.setSelectedVerdict}
+                    onSelectFactor={learn.judge.actions.setSelectedFactor}
+                    onClearCandidate={learn.judge.actions.clearCandidateMove}
+                    onSelectPreviewLine={learn.judge.actions.setPreviewLineIdx}
+                    onNextCurated={learn.judge.actions.nextCurated}
+                    onDrawSi5={() => void learn.judge.actions.drawFromSi5()}
+                    onImportCurrentGame={() => learn.judge.actions.loadCustomFen(fenAt(game), 'Position de la partie en cours')}
+                    onSubmit={learn.judge.actions.submitJudgement}
+                    onOpenInViewer={(idx) => {
+                      setView('viewer');
+                      void viewer.actions.loadGame(idx);
+                    }}
+                    onPlayFromFen={(targetFen) => {
+                      const loaded = fromFen(targetFen);
+                      if (loaded) {
+                        setActiveCompetition(null);
+                        recordedHistoryMatchRef.current = matchCounterRef.current;
+                        actions.loadGame(loaded);
+                        setView('game');
+                        setGameTab('moves');
+                      }
+                    }}
+                  />
+                ) : learnTab === 'tactics' ? (
+                  <TacticsStrategyPanel
+                    category={learn.tactics.category}
+                    filtered={learn.tactics.filtered}
+                    lesson={learn.tactics.lesson}
+                    status={learn.tactics.status}
+                    showHint={learn.tactics.showHint}
+                    doneIds={learn.tactics.doneIds}
+                    onCategoryChange={learn.tactics.actions.changeCategory}
+                    onSelectLesson={learn.tactics.actions.selectLesson}
+                    onToggleHint={learn.tactics.actions.toggleHint}
+                    onReveal={learn.tactics.actions.reveal}
+                    onRetry={learn.tactics.actions.retry}
+                    onNextLesson={learn.tactics.actions.nextLesson}
+                    onOpenLichessTheme={(themeId) => {
+                      const nextFilter = { ...puzzles.filter, theme: themeId };
+                      puzzles.setFilter(nextFilter);
+                      setView('puzzles');
+                      if (puzzles.dataset.loaded) void puzzles.actions.fetchNext(nextFilter);
+                    }}
+                    onPlayFromFen={(targetFen) => {
+                      const loaded = fromFen(targetFen);
+                      if (loaded) {
+                        setActiveCompetition(null);
+                        recordedHistoryMatchRef.current = matchCounterRef.current;
+                        actions.loadGame(loaded);
+                        setView('game');
+                        setGameTab('moves');
+                      }
+                    }}
+                  />
+                ) : (
+                  <LearnArticlesPanel
+                    topicFilter={learn.articles.topicFilter}
+                    filtered={learn.articles.filtered}
+                    article={learn.articles.article}
+                    boardMode={learn.articles.boardMode}
+                    diagramStep={learn.articles.diagramStep}
+                    challengeStatus={learn.articles.challengeStatus}
+                    showHint={learn.articles.showHint}
+                    doneIds={learn.articles.doneIds}
+                    onTopicFilterChange={learn.articles.actions.setTopicFilter}
+                    onSelectArticle={learn.articles.actions.openArticle}
+                    onBoardModeChange={learn.articles.actions.switchBoardMode}
+                    onResetDiagram={learn.articles.actions.resetDiagram}
+                    onStepDiagramPrev={learn.articles.actions.stepDiagramPrev}
+                    onStepDiagramNext={learn.articles.actions.stepDiagramNext}
+                    onToggleHint={learn.articles.actions.toggleHint}
+                    onRevealChallenge={learn.articles.actions.revealChallenge}
+                    onRetryChallenge={learn.articles.actions.retryChallenge}
+                    onPlayFromFen={(targetFen) => {
+                      const loaded = fromFen(targetFen);
+                      if (loaded) {
+                        setActiveCompetition(null);
+                        recordedHistoryMatchRef.current = matchCounterRef.current;
+                        actions.loadGame(loaded);
+                        setView('game');
+                        setGameTab('moves');
+                      }
+                    }}
                   />
                 )}
               </>

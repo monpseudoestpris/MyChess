@@ -1,0 +1,325 @@
+import type { EngineConfig, PieceColor } from '@rcg/shared';
+import type { GameState, GameStatus } from '../../domain/chessGame';
+import type { OpeningEntry } from '../../domain/openings';
+import type { CoachMoveFeedback, CoachVerdict } from '../../domain/learn/coachAnalysis';
+import type { CoachStrength } from '../../state/useCoachMode';
+import type { PvPreviewRequest, PvPreviewState } from '../../state/usePvPreview';
+import { PvLinePlayer } from '../game/PvLinePlayer';
+import { Icon } from '../ui/Icon';
+import styles from './LearnHub.module.css';
+
+interface Props {
+  engines: readonly EngineConfig[];
+  game: GameState;
+  status: GameStatus;
+  currentOpening: OpeningEntry | null;
+  playerColor: PieceColor;
+  coachStrength: CoachStrength;
+  opponentEngineId: string | null;
+  hasAnalystEngine: boolean;
+  pauseOnMistake: boolean;
+  feedbacks: readonly CoachMoveFeedback[];
+  activeFeedback: CoachMoveFeedback | null;
+  evaluating: boolean;
+  coachThinking: boolean;
+  waitingToContinue: boolean;
+  error: string | null;
+  activePreview: PvPreviewState | null;
+  onOpenPreview: (req: PvPreviewRequest) => void;
+  onGotoPreviewStep: (step: number) => void;
+  onTogglePreviewAutoPlay: () => void;
+  onClosePreview: () => void;
+  onStartNew: (color?: PieceColor, strength?: CoachStrength) => void;
+  onStrengthChange: (s: CoachStrength) => void;
+  onEngineChange: (id: string) => void;
+  onPauseOnMistakeChange: (v: boolean) => void;
+  onContinue: () => void;
+  onUndo: () => void;
+  onSelectFeedbackPly: (ply: number) => void;
+  onDismissError: () => void;
+  onOpenEngines: () => void;
+}
+
+const STRENGTH_OPTIONS: ReadonlyArray<{ id: CoachStrength; label: string }> = [
+  { id: 1000, label: '1000' },
+  { id: 1300, label: '1300' },
+  { id: 1600, label: '1600' },
+  { id: 1900, label: '1900' },
+  { id: 2200, label: '2200' },
+  { id: 'max', label: 'Max' },
+];
+
+function badgeClassForVerdict(v: CoachVerdict): string {
+  if (v === 'best' || v === 'excellent' || v === 'good') return `${styles.badge} ${styles.badgeOk}`;
+  if (v === 'inaccuracy') return `${styles.badge} ${styles.badgeWarn}`;
+  return `${styles.badge} ${styles.badgeErr}`;
+}
+
+export function CoachModePanel(p: Props) {
+  const fb = p.activeFeedback;
+
+  return (
+    <section className={`panel ${styles.card}`}>
+      <div className={styles.headerRow}>
+        <h2 style={{ marginBottom: 0 }}>Mode Coach</h2>
+        <button type="button" className="primary small" onClick={() => p.onStartNew()}>
+          <Icon name="reset" size={14} />Nouvelle partie
+        </button>
+      </div>
+
+      {!p.hasAnalystEngine && (
+        <div className={styles.sectionBox}>
+          <p className="note err small">
+            Aucun moteur UCI configuré. Installez ou ajoutez Stockfish pour activer l’analyse coup par coup du Coach.
+          </p>
+          <button type="button" className="small" onClick={p.onOpenEngines}>
+            <Icon name="engine" size={14} />Configurer un moteur
+          </button>
+        </div>
+      )}
+
+      {p.error && (
+        <div className="note err small row between">
+          <span>{p.error}</span>
+          <button type="button" className="link small" onClick={p.onDismissError}>Fermer</button>
+        </div>
+      )}
+
+      <div className={styles.sectionBox}>
+        <div className={styles.headerRow}>
+          <span className="small muted">Votre camp</span>
+          <div className="seg" role="group" aria-label="Couleur du joueur">
+            <button
+              type="button"
+              className={p.playerColor === 'w' ? 'on' : ''}
+              onClick={() => p.onStartNew('w')}
+            >
+              Blancs
+            </button>
+            <button
+              type="button"
+              className={p.playerColor === 'b' ? 'on' : ''}
+              onClick={() => p.onStartNew('b')}
+            >
+              Noirs
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.headerRow}>
+          <span className="small muted">Niveau du Coach</span>
+          <div className="seg" role="group" aria-label="Niveau Elo du Coach">
+            {STRENGTH_OPTIONS.map((opt) => (
+              <button
+                key={String(opt.id)}
+                type="button"
+                className={p.coachStrength === opt.id ? 'on' : ''}
+                onClick={() => p.onStrengthChange(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {p.engines.length > 1 && (
+          <div className={styles.headerRow}>
+            <span className="small muted">Moteur adversaire</span>
+            <select
+              value={p.opponentEngineId ?? ''}
+              onChange={(e) => p.onEngineChange(e.target.value)}
+              style={{ maxWidth: 190 }}
+              aria-label="Moteur du Coach"
+            >
+              {p.engines.map((e) => (
+                <option key={e.id} value={e.id}>{e.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <label className="row small" style={{ gap: 8, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={p.pauseOnMistake}
+            onChange={(e) => p.onPauseOnMistakeChange(e.target.checked)}
+          />
+          <span>Mettre en pause sur imprécision / erreur pour reprendre ou voir les risques</span>
+        </label>
+      </div>
+
+      {p.currentOpening && (
+        <div className={styles.headerRow}>
+          <span className="small muted truncate">
+            Ouverture : <strong style={{ color: 'var(--text)' }}>{p.currentOpening.name}</strong>
+          </span>
+          <span className={styles.badge}>{p.currentOpening.eco}</span>
+        </div>
+      )}
+
+      {p.status.result !== '*' && (
+        <p className="note ok small">
+          Partie terminée : <strong className="mono">{p.status.result}</strong>
+          {p.status.reason ? ` (${p.status.reason})` : ''}.
+        </p>
+      )}
+
+      {p.evaluating && (
+        <div className={styles.sectionBox}>
+          <p className="small muted">Le Coach analyse votre coup (3 lignes + risques)…</p>
+        </div>
+      )}
+
+      {p.coachThinking && !p.evaluating && (
+        <div className={styles.sectionBox}>
+          <p className="small muted">Le Coach prépare sa réponse…</p>
+        </div>
+      )}
+
+      {p.waitingToContinue && (
+        <div className={styles.actionBar}>
+          <button type="button" className="primary small" onClick={p.onUndo}>
+            <Icon name="undo" size={14} />Reprendre mon coup
+          </button>
+          <button type="button" className="small" onClick={p.onContinue}>
+            <Icon name="play" size={14} />Continuer (le Coach joue)
+          </button>
+        </div>
+      )}
+
+      {!p.waitingToContinue && p.game.moves.length > 0 && !p.evaluating && !p.coachThinking && (
+        <div className={styles.actionBar}>
+          <button type="button" className="small" onClick={p.onUndo}>
+            <Icon name="undo" size={14} />Reprendre mon dernier coup
+          </button>
+        </div>
+      )}
+
+      {fb ? (
+        <div className={styles.sectionBox}>
+          <div className={styles.headerRow}>
+            <strong className="mono">
+              {fb.moveNumber}{fb.side === 'w' ? '.' : '…'} {fb.playedSan}{fb.nag}
+            </strong>
+            <span className={badgeClassForVerdict(fb.verdict)}>{fb.verdictLabel}</span>
+          </div>
+
+          <p className={styles.prose}>{fb.summary}</p>
+
+          <div className={styles.metricGrid}>
+            <div className={styles.metricCell}>
+              <span className={styles.metricLabel}>Éval après</span>
+              <span className={styles.metricValue}>{fb.evalAfterText}</span>
+            </div>
+            <div className={styles.metricCell}>
+              <span className={styles.metricLabel}>Perte (cp)</span>
+              <span className={styles.metricValue}>{fb.cpLoss > 0 ? `−${fb.cpLoss}` : '0'}</span>
+            </div>
+            <div className={styles.metricCell}>
+              <span className={styles.metricLabel}>Perte Win%</span>
+              <span className={styles.metricValue}>{fb.winLoss > 0 ? `−${fb.winLoss}%` : '0%'}</span>
+            </div>
+          </div>
+
+          {fb.risks.length > 0 && (
+            <>
+              <div className={styles.divider} />
+              <strong className="small" style={{ color: 'var(--err)' }}>
+                Risques & Punitions de votre coup
+              </strong>
+              {fb.risks.map((risk) => (
+                <div key={risk.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div className={styles.headerRow}>
+                    <span className="small" style={{ fontWeight: 600 }}>{risk.title}</span>
+                    <span className={`${styles.badge} ${risk.severity === 'medium' ? styles.badgeWarn : styles.badgeErr}`}>
+                      {risk.severity === 'critical' ? 'Critique' : risk.severity === 'high' ? 'Élevé' : 'Risque'}
+                    </span>
+                  </div>
+                  <p className="small muted">{risk.detail}</p>
+                  {risk.pvUci && risk.pvUci.length > 0 && (
+                    <PvLinePlayer
+                      lineId={`coach-risk-${fb.ply}-${risk.id}`}
+                      title={`Punition : ${risk.title}`}
+                      kind="danger"
+                      basePly={fb.ply}
+                      baseFen={fb.fenAfter}
+                      pvUci={risk.pvUci}
+                      activePreview={p.activePreview}
+                      onOpenPreview={p.onOpenPreview}
+                      onGotoStep={p.onGotoPreviewStep}
+                      onToggleAutoPlay={p.onTogglePreviewAutoPlay}
+                      onClosePreview={p.onClosePreview}
+                    />
+                  )}
+                </div>
+              ))}
+            </>
+          )}
+
+          {fb.alternatives.length > 0 && (
+            <>
+              <div className={styles.divider} />
+              <strong className="small" style={{ color: 'var(--ok)' }}>
+                Meilleurs choix possibles (cliquez pour voir ce que ça fait)
+              </strong>
+              {fb.alternatives.map((alt) => (
+                <div key={`${fb.ply}-alt-${alt.rank}`} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div className={styles.headerRow}>
+                    <span className="small">
+                      <strong className="mono">#{alt.rank} {alt.san}</strong>
+                      {alt.isPlayed && <span className="muted"> (votre coup)</span>}
+                    </span>
+                    <span className={styles.badge}>{alt.scoreText}</span>
+                  </div>
+                  <PvLinePlayer
+                    lineId={`coach-alt-${fb.ply}-${alt.rank}`}
+                    title={`Choix #${alt.rank} : ${alt.san}`}
+                    kind={alt.rank === 1 ? 'best' : 'alt'}
+                    basePly={fb.ply - 1}
+                    baseFen={fb.fenBefore}
+                    pvUci={alt.pvUci}
+                    scoreLabel={alt.scoreText}
+                    activePreview={p.activePreview}
+                    onOpenPreview={p.onOpenPreview}
+                    onGotoStep={p.onGotoPreviewStep}
+                    onToggleAutoPlay={p.onTogglePreviewAutoPlay}
+                    onClosePreview={p.onClosePreview}
+                  />
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className={styles.sectionBox}>
+          <p className={styles.prose}>
+            Jouez votre premier coup sur l’échiquier : dès l’ouverture, le Coach évalue chaque coup, vous montre jusqu’à 3 meilleures options animées sur le plateau et vous signale les risques concrets de vos coups moyens ou mauvais.
+          </p>
+        </div>
+      )}
+
+      {p.feedbacks.length > 1 && (
+        <div>
+          <span className="small muted">Historique de vos coups évalués :</span>
+          <div className={styles.pillRow} style={{ marginTop: 6 }}>
+            {p.feedbacks.map((item) => {
+              const isSel = fb?.ply === item.ply;
+              return (
+                <button
+                  key={item.ply}
+                  type="button"
+                  className={`small ${isSel ? 'on' : ''}`}
+                  onClick={() => p.onSelectFeedbackPly(item.ply)}
+                >
+                  <span className="mono">
+                    {item.moveNumber}{item.side === 'w' ? '.' : '…'}{item.playedSan}{item.nag}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
