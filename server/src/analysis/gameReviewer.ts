@@ -1,5 +1,9 @@
 import {
+  MAX_REVIEW_MULTIPV,
   MAX_REVIEW_PLIES,
+  MAX_REVIEW_TIME_MS,
+  MIN_REVIEW_MULTIPV,
+  MIN_REVIEW_TIME_MS,
   REVIEW_PRESETS,
   type EngineConfig,
   type PieceColor,
@@ -20,6 +24,8 @@ export interface ReviewStartRequest {
   startFen: string;
   moves: string[];
   preset: ReviewPresetId;
+  timePerPlyMs?: number;
+  multipv?: number;
 }
 
 export interface GameReviewerOptions {
@@ -44,7 +50,14 @@ function clampSpin(value: string, min?: number, max?: number): string {
   return String(Math.min(max ?? n, Math.max(min ?? n, Math.round(n))));
 }
 
-function validateRequest(req: ReviewStartRequest): { presetSpec: ReviewPresetSpec; startTurn: PieceColor } {
+interface ValidatedReviewParams {
+  presetSpec: ReviewPresetSpec;
+  startTurn: PieceColor;
+  timePerPlyMs?: number;
+  multipv: number;
+}
+
+function validateRequest(req: ReviewStartRequest): ValidatedReviewParams {
   if (typeof req.reviewId !== 'string' || !req.reviewId.trim() || req.reviewId.length > 128) {
     throw new Error('Identifiant d\'analyse invalide');
   }
@@ -66,10 +79,34 @@ function validateRequest(req: ReviewStartRequest): { presetSpec: ReviewPresetSpe
   if (!presetSpec) {
     throw new Error('Préréglage d\'analyse invalide');
   }
+  let timePerPlyMs: number | undefined;
+  if (req.timePerPlyMs !== undefined) {
+    if (
+      typeof req.timePerPlyMs !== 'number' ||
+      !Number.isFinite(req.timePerPlyMs) ||
+      req.timePerPlyMs < MIN_REVIEW_TIME_MS ||
+      req.timePerPlyMs > MAX_REVIEW_TIME_MS
+    ) {
+      throw new Error(`Temps par coup invalide (${MIN_REVIEW_TIME_MS}–${MAX_REVIEW_TIME_MS} ms)`);
+    }
+    timePerPlyMs = Math.round(req.timePerPlyMs);
+  }
+  let multipv = presetSpec.multipv;
+  if (req.multipv !== undefined) {
+    if (
+      typeof req.multipv !== 'number' ||
+      !Number.isInteger(req.multipv) ||
+      req.multipv < MIN_REVIEW_MULTIPV ||
+      req.multipv > MAX_REVIEW_MULTIPV
+    ) {
+      throw new Error(`Nombre de lignes invalide (${MIN_REVIEW_MULTIPV}–${MAX_REVIEW_MULTIPV})`);
+    }
+    multipv = req.multipv;
+  }
   const startTurn: PieceColor = req.startFen === 'startpos'
     ? 'w'
     : (req.startFen.split(' ')[1] === 'b' ? 'b' : 'w');
-  return { presetSpec, startTurn };
+  return { presetSpec, startTurn, ...(timePerPlyMs !== undefined ? { timePerPlyMs } : {}), multipv };
 }
 
 /**
@@ -93,7 +130,7 @@ export class GameReviewer {
 
   private async beginRun(req: ReviewStartRequest): Promise<void> {
     const safeReviewId = typeof req.reviewId === 'string' && req.reviewId ? req.reviewId : 'unknown';
-    let validated: { presetSpec: ReviewPresetSpec; startTurn: PieceColor };
+    let validated: ValidatedReviewParams;
     try {
       validated = validateRequest(req);
     } catch (err) {
@@ -124,16 +161,16 @@ export class GameReviewer {
     };
     this.activeRun = run;
 
-    void this.executeRun(run, cfg, req, validated.presetSpec, validated.startTurn).finally(resolveDone);
+    void this.executeRun(run, cfg, req, validated).finally(resolveDone);
   }
 
   private async executeRun(
     run: ActiveRun,
     cfg: EngineConfig,
     req: ReviewStartRequest,
-    presetSpec: ReviewPresetSpec,
-    startTurn: PieceColor,
+    params: ValidatedReviewParams,
   ): Promise<void> {
+    const { presetSpec, startTurn, timePerPlyMs, multipv } = params;
     const totalPlies = req.moves.length + 1;
     let completed = 0;
     let fatalError: string | null = null;
@@ -164,7 +201,7 @@ export class GameReviewer {
 
       const multipvOpt = known.get('multipv');
       if (multipvOpt) {
-        const clamped = clampSpin(String(presetSpec.multipv), multipvOpt.min, multipvOpt.max);
+        const clamped = clampSpin(String(multipv), multipvOpt.min, multipvOpt.max);
         proc.setOption(multipvOpt.name, clamped);
       }
 
@@ -179,6 +216,8 @@ export class GameReviewer {
         engineName: proc.identity.name ?? cfg.name,
         totalPlies,
         preset: req.preset,
+        ...(timePerPlyMs !== undefined ? { timePerPlyMs } : {}),
+        ...(req.multipv !== undefined ? { multipv } : {}),
       });
 
       for (let ply = 0; ply < totalPlies; ply++) {
@@ -192,6 +231,8 @@ export class GameReviewer {
           ply,
           turn,
           presetSpec,
+          multipv,
+          timePerPlyMs,
         );
         if (run.cancelled) break;
         completed = ply + 1;
@@ -238,6 +279,8 @@ export class GameReviewer {
     ply: number,
     turn: PieceColor,
     presetSpec: ReviewPresetSpec,
+    multipv: number,
+    timePerPlyMs?: number,
   ): Promise<PlyEval> {
     return new Promise((resolve, reject) => {
       const exactByRank = new Map<number, PlyLineEval>();
@@ -261,7 +304,7 @@ export class GameReviewer {
 
       const onInfo = (info: UciInfoLine) => {
         const rank = info.multipv ?? 1;
-        if (rank < 1 || rank > presetSpec.multipv || !info.score) return;
+        if (rank < 1 || rank > multipv || !info.score) return;
         const entry: PlyLineEval = {
           rank,
           score: info.score,
@@ -316,8 +359,15 @@ export class GameReviewer {
       proc.once('bestmove', onBestmove);
       proc.once('exit', onExit);
 
+      const stopBudgetMs = timePerPlyMs !== undefined ? timePerPlyMs + 350 : presetSpec.maxTimePerPlyMs;
+      const hardTimeoutMs = (timePerPlyMs ?? presetSpec.maxTimePerPlyMs) + 3000;
+
       try {
-        proc.go(startFen, movesPrefix, { depth: presetSpec.depth });
+        proc.go(
+          startFen,
+          movesPrefix,
+          timePerPlyMs !== undefined ? { movetime: timePerPlyMs } : { depth: presetSpec.depth },
+        );
       } catch (err) {
         settled = true;
         cleanup();
@@ -330,14 +380,14 @@ export class GameReviewer {
         if (!settled) {
           try { proc.stopSearch(); } catch { /* moteur déjà arrêté */ }
         }
-      }, presetSpec.maxTimePerPlyMs);
+      }, stopBudgetMs);
 
       hardTimer = setTimeout(() => {
         if (settled) return;
         settled = true;
         cleanup();
         reject(new Error(`Timeout analyse sur le demi-coup ${ply}`));
-      }, presetSpec.maxTimePerPlyMs + 2000);
+      }, hardTimeoutMs);
     });
   }
 

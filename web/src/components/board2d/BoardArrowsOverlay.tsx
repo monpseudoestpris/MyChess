@@ -1,5 +1,5 @@
 import type { PieceColor } from '@rcg/shared';
-import { ARROW_PALETTE, arrowColor, squareToXY, type ArrowSpec } from '../board/boardTypes';
+import { ARROW_PALETTE, arrowSpecColor, squareToXY, type ArrowSpec, type ArrowTone } from '../board/boardTypes';
 
 const ARROW_SHADING: Array<{ hi: string; mid: string; lo: string }> = [
   { hi: '#86efac', mid: '#34d399', lo: '#047857' },
@@ -7,6 +7,15 @@ const ARROW_SHADING: Array<{ hi: string; mid: string; lo: string }> = [
   { hi: '#fbcfe8', mid: '#f472b6', lo: '#be185d' },
   { hi: '#fde68a', mid: '#fbbf24', lo: '#b45309' },
 ];
+
+const TONE_SHADING: Record<ArrowTone, { hi: string; mid: string; lo: string }> = {
+  best: { hi: '#86efac', mid: '#34d399', lo: '#047857' },
+  alt: { hi: '#bfdbfe', mid: '#60a5fa', lo: '#1d4ed8' },
+  missed: { hi: '#fde68a', mid: '#fbbf24', lo: '#b45309' },
+  danger: { hi: '#fca5a5', mid: '#ef4444', lo: '#991b1b' },
+};
+
+const TONE_LIST: ArrowTone[] = ['best', 'alt', 'missed', 'danger'];
 
 /** Flèches d'analyse en relief (ombrage 3D, biseau spéculaire et contour) dans le repère 8x8. */
 export function BoardArrowsOverlay({ arrows, orientation }: { arrows: ArrowSpec[]; orientation: PieceColor }) {
@@ -29,13 +38,24 @@ export function BoardArrowsOverlay({ arrows, orientation }: { arrows: ArrowSpec[
             </linearGradient>
           );
         })}
+        {TONE_LIST.map((tone) => {
+          const shade = TONE_SHADING[tone];
+          return (
+            <linearGradient key={tone} id={`arrow-grad-tone-${tone}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={shade.hi} />
+              <stop offset="48%" stopColor={shade.mid} />
+              <stop offset="100%" stopColor={shade.lo} />
+            </linearGradient>
+          );
+        })}
       </defs>
       {arrows.map((a) => {
         const s = squareToXY(a.from, orientation);
         const e = squareToXY(a.to, orientation);
         const i = Math.min(Math.max(0, a.rank), ARROW_PALETTE.length - 1);
-        const color = arrowColor(a.rank);
-        const shade = ARROW_SHADING[i] ?? ARROW_SHADING[0]!;
+        const color = arrowSpecColor(a);
+        const shade = a.tone ? TONE_SHADING[a.tone] : (ARROW_SHADING[i] ?? ARROW_SHADING[0]!);
+        const gradId = a.tone ? `arrow-grad-tone-${a.tone}` : `arrow-grad-${i}`;
         const x1 = s.x + 0.5;
         const y1 = s.y + 0.5;
         const dx = e.x - s.x;
@@ -86,19 +106,19 @@ export function BoardArrowsOverlay({ arrows, orientation }: { arrows: ArrowSpec[
         const groupOpacity = a.rank === 0 ? 0.94 : Math.max(0.58, 0.82 - i * 0.1);
 
         return (
-          <g key={`${a.from}${a.to}${a.rank}`} opacity={groupOpacity}>
+          <g key={`${a.from}${a.to}${a.rank}${a.tone ?? ''}`} opacity={groupOpacity}>
             <g filter="url(#arrow-relief-shadow)">
               <circle
                 cx={x1}
                 cy={y1}
                 r={baseRadius}
-                fill={`url(#arrow-grad-${i})`}
+                fill={`url(#${gradId})`}
                 stroke="rgba(6, 8, 12, 0.72)"
                 strokeWidth={0.028}
               />
               <path
                 d={bodyPath}
-                fill={`url(#arrow-grad-${i})`}
+                fill={`url(#${gradId})`}
                 stroke="rgba(6, 8, 12, 0.72)"
                 strokeWidth={0.03}
                 strokeLinejoin="round"

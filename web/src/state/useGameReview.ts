@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildGameReviewReport,
+  DEFAULT_REVIEW_MULTIPV,
+  DEFAULT_REVIEW_TIME_MS,
+  MAX_REVIEW_MULTIPV,
+  MAX_REVIEW_TIME_MS,
+  MIN_REVIEW_MULTIPV,
+  MIN_REVIEW_TIME_MS,
   type EngineConfig,
   type GameReviewReport,
   type PieceColor,
@@ -21,10 +27,39 @@ interface ReviewRunState {
   reviewFingerprint: string | null;
   engineName: string;
   preset: ReviewPresetId;
+  timePerPlyMs: number;
+  multipv: number;
   totalPlies: number;
   completed: number;
   plies: Array<PlyEval | null>;
   error: string | null;
+}
+
+const REVIEW_PREFS_KEY = 'mychess.reviewPrefs.v1';
+
+function loadReviewPrefs(): { timePerPlyMs: number; multipv: number } {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(REVIEW_PREFS_KEY) : null;
+    if (!raw) return { timePerPlyMs: DEFAULT_REVIEW_TIME_MS, multipv: DEFAULT_REVIEW_MULTIPV };
+    const parsed = JSON.parse(raw) as { timePerPlyMs?: unknown; multipv?: unknown };
+    const t = typeof parsed.timePerPlyMs === 'number' && Number.isFinite(parsed.timePerPlyMs)
+      ? Math.min(MAX_REVIEW_TIME_MS, Math.max(MIN_REVIEW_TIME_MS, Math.round(parsed.timePerPlyMs)))
+      : DEFAULT_REVIEW_TIME_MS;
+    const m = typeof parsed.multipv === 'number' && Number.isInteger(parsed.multipv)
+      ? Math.min(MAX_REVIEW_MULTIPV, Math.max(MIN_REVIEW_MULTIPV, parsed.multipv))
+      : DEFAULT_REVIEW_MULTIPV;
+    return { timePerPlyMs: t, multipv: m };
+  } catch {
+    return { timePerPlyMs: DEFAULT_REVIEW_TIME_MS, multipv: DEFAULT_REVIEW_MULTIPV };
+  }
+}
+
+function saveReviewPrefs(timePerPlyMs: number, multipv: number): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(REVIEW_PREFS_KEY, JSON.stringify({ timePerPlyMs, multipv }));
+    }
+  } catch { /* sandbox / CSP */ }
 }
 
 interface ReviewSnapshot {
@@ -69,6 +104,8 @@ const INITIAL_RUN: ReviewRunState = {
   reviewFingerprint: null,
   engineName: '',
   preset: 'balanced',
+  timePerPlyMs: DEFAULT_REVIEW_TIME_MS,
+  multipv: DEFAULT_REVIEW_MULTIPV,
   totalPlies: 0,
   completed: 0,
   plies: [],
@@ -83,9 +120,24 @@ export function useGameReview(params: {
 }) {
   const { ws, engines, game, openingIndex } = params;
 
+  const initialPrefs = useMemo(() => loadReviewPrefs(), []);
   const [selectedEngineId, setSelectedEngineId] = useState<string | null>(null);
   const [preset, setPreset] = useState<ReviewPresetId>('balanced');
+  const [timePerPlyMs, setTimePerPlyMsState] = useState<number>(initialPrefs.timePerPlyMs);
+  const [multipv, setMultipvState] = useState<number>(initialPrefs.multipv);
   const [runState, setRunState] = useState<ReviewRunState>(INITIAL_RUN);
+
+  const setTimePerPlyMs = useCallback((ms: number) => {
+    const clamped = Math.min(MAX_REVIEW_TIME_MS, Math.max(MIN_REVIEW_TIME_MS, Math.round(ms)));
+    setTimePerPlyMsState(clamped);
+    saveReviewPrefs(clamped, multipv);
+  }, [multipv]);
+
+  const setMultipv = useCallback((n: number) => {
+    const clamped = Math.min(MAX_REVIEW_MULTIPV, Math.max(MIN_REVIEW_MULTIPV, Math.round(n)));
+    setMultipvState(clamped);
+    saveReviewPrefs(timePerPlyMs, clamped);
+  }, [timePerPlyMs]);
 
   const engineId = useMemo(() => {
     if (selectedEngineId && engines.some((e) => e.id === selectedEngineId)) return selectedEngineId;
@@ -196,6 +248,8 @@ export function useGameReview(params: {
       reviewFingerprint: fingerprint,
       engineName: engName,
       preset: chosenPreset,
+      timePerPlyMs,
+      multipv,
       totalPlies,
       completed: 0,
       plies: Array.from({ length: totalPlies }, () => null),
@@ -209,8 +263,10 @@ export function useGameReview(params: {
       startFen: target.startFen === START_FEN ? 'startpos' : target.startFen,
       moves: target.moves.map((m) => m.uci),
       preset: chosenPreset,
+      timePerPlyMs,
+      multipv,
     });
-  }, [engineId, preset, engines, ws]);
+  }, [engineId, preset, timePerPlyMs, multipv, engines, ws]);
 
   const stopReview = useCallback(() => {
     const id = runRef.current.reviewId;
@@ -240,6 +296,8 @@ export function useGameReview(params: {
     return buildGameReviewReport({
       engineName: runState.engineName || 'Stockfish',
       preset: runState.preset,
+      timePerPlyMs: runState.timePerPlyMs,
+      multipv: runState.multipv,
       sourceMoves: snap.game.moves.map((m, i) => ({
         uci: m.uci,
         san: m.san,
@@ -251,7 +309,7 @@ export function useGameReview(params: {
       bookPlies: snap.bookPlies,
       resolveSan: (fenBefore, uci) => pvToSan(fenBefore, [uci], 1)[0],
     });
-  }, [isForCurrentGame, currentFingerprint, runState.engineName, runState.preset, runState.plies]);
+  }, [isForCurrentGame, currentFingerprint, runState.engineName, runState.preset, runState.timePerPlyMs, runState.multipv, runState.plies]);
 
   const movesByPly = useMemo<ReadonlyMap<number, ReviewedMove>>(() => {
     const map = new Map<number, ReviewedMove>();
@@ -269,6 +327,10 @@ export function useGameReview(params: {
     setEngineId: setSelectedEngineId,
     preset,
     setPreset,
+    timePerPlyMs,
+    setTimePerPlyMs,
+    multipv,
+    setMultipv,
     progress: {
       completed: isForCurrentGame ? runState.completed : 0,
       total: isForCurrentGame ? runState.totalPlies : game.moves.length + 1,

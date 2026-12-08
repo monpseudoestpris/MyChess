@@ -150,4 +150,62 @@ describe('GameReviewer', () => {
     expect(errors.map((e) => e.reviewId)).toEqual(['bad-engine', 'bad-move', 'bad-fen', 'too-many']);
     await reviewer.dispose();
   });
+
+  it('accepte timePerPlyMs et multipv personnalisés et rejette les valeurs hors bornes', async () => {
+    const messages: ServerMessage[] = [];
+    const reviewer = new GameReviewer(
+      (id) => (id === FAKE_CONFIG.id ? FAKE_CONFIG : undefined),
+      (m) => messages.push(m),
+      { skipExecCheck: true },
+    );
+
+    await reviewer.start({
+      reviewId: 'custom-time',
+      engineId: FAKE_CONFIG.id,
+      startFen: 'startpos',
+      moves: ['e2e4', 'e7e5'],
+      preset: 'balanced',
+      timePerPlyMs: 250,
+      multipv: 3,
+    });
+    const done = await waitForDone(messages, 'custom-time');
+    expect(done).toEqual({
+      type: 'review.done',
+      reviewId: 'custom-time',
+      cancelled: false,
+      completed: 3,
+      total: 3,
+    });
+    const started = messages.find((m) => m.type === 'review.started' && m.reviewId === 'custom-time');
+    expect(started).toEqual({
+      type: 'review.started',
+      reviewId: 'custom-time',
+      engineName: 'FakeEngine 1.0',
+      totalPlies: 3,
+      preset: 'balanced',
+      timePerPlyMs: 250,
+      multipv: 3,
+    });
+
+    await reviewer.start({
+      reviewId: 'time-too-low',
+      engineId: FAKE_CONFIG.id,
+      startFen: 'startpos',
+      moves: [],
+      preset: 'balanced',
+      timePerPlyMs: 20,
+    });
+    await reviewer.start({
+      reviewId: 'multipv-too-high',
+      engineId: FAKE_CONFIG.id,
+      startFen: 'startpos',
+      moves: [],
+      preset: 'balanced',
+      multipv: 9,
+    });
+
+    const errors = messages.filter((m): m is Extract<ServerMessage, { type: 'review.error' }> => m.type === 'review.error');
+    expect(errors.map((e) => e.reviewId)).toEqual(['time-too-low', 'multipv-too-high']);
+    await reviewer.dispose();
+  });
 });

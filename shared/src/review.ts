@@ -18,6 +18,13 @@ export const REVIEW_PRESETS: Readonly<Record<ReviewPresetId, ReviewPresetSpec>> 
 };
 
 export const MAX_REVIEW_PLIES = 500;
+export const MIN_REVIEW_TIME_MS = 100;
+export const MAX_REVIEW_TIME_MS = 30_000;
+export const DEFAULT_REVIEW_TIME_MS = 800;
+export const REVIEW_TIME_PRESETS = [200, 500, 1000, 2000, 5000] as const;
+export const MIN_REVIEW_MULTIPV = 1;
+export const MAX_REVIEW_MULTIPV = 4;
+export const DEFAULT_REVIEW_MULTIPV = 3;
 const CP_CLAMP = 1000;
 
 export interface PlyLineEval {
@@ -48,6 +55,23 @@ export type MoveClassification =
 
 export type ReviewNag = '' | '!' | '?!' | '?' | '??';
 
+export type MissedOpportunityKind = 'missed-mate' | 'missed-win' | 'missed-tactic';
+
+export interface MissedOpportunity {
+  kind: MissedOpportunityKind;
+  side: PieceColor;
+  label: string;
+  bestMoveUci: string;
+  bestMoveSan?: string;
+  bestPvUci: string[];
+  evalBefore: UciScore;
+  evalBeforeTurn: PieceColor;
+  evalAfter: UciScore;
+  evalAfterTurn: PieceColor;
+  winLoss: number;
+  cpLoss: number;
+}
+
 export interface ReviewedMove {
   ply: number;
   moveNumber: number;
@@ -68,8 +92,13 @@ export interface ReviewedMove {
   bestMoveUci?: string;
   bestMoveSan?: string;
   bestPvUci?: string[];
+  /** Lignes candidates complètes calculées avant le coup (MultiPV). */
+  candidateLines?: PlyLineEval[];
+  /** Lignes de réponse adverses calculées après le coup (dangers / réfutations). */
+  opponentLines?: PlyLineEval[];
   refutationUci?: string;
   refutationPvUci?: string[];
+  missedOpportunity?: MissedOpportunity;
 }
 
 export type ClassificationCounts = Record<MoveClassification, number>;
@@ -78,12 +107,15 @@ export interface SideReviewSummary {
   accuracy: number;
   acpl: number;
   moveCount: number;
+  missedOpportunities: number;
   counts: ClassificationCounts;
 }
 
 export interface GameReviewReport {
   engineName: string;
   preset: ReviewPresetId;
+  timePerPlyMs?: number;
+  multipv?: number;
   totalPlies: number;
   analyzedPlies: number;
   plies: Array<PlyEval | null>;
@@ -320,6 +352,8 @@ export interface ReviewSourceMove {
 export interface BuildReportInput {
   engineName: string;
   preset: ReviewPresetId;
+  timePerPlyMs?: number;
+  multipv?: number;
   sourceMoves: readonly ReviewSourceMove[];
   plies: ReadonlyArray<PlyEval | null>;
   startTurn: PieceColor;
@@ -328,15 +362,114 @@ export interface BuildReportInput {
   resolveSan?: (fenBefore: string, uci: string) => string | undefined;
 }
 
+function detectMissedOpportunity(params: {
+  isBook: boolean;
+  side: PieceColor;
+  playedUci: string;
+  bestMoveUci?: string;
+  bestMoveSan?: string;
+  bestPvUci?: string[];
+  evalBefore: UciScore;
+  evalBeforeTurn: PieceColor;
+  evalAfter: UciScore;
+  evalAfterTurn: PieceColor;
+  secondBestScore?: UciScore;
+  winBefore: number;
+  winLoss: number;
+  cpLoss: number;
+}): MissedOpportunity | undefined {
+  const {
+    isBook,
+    side,
+    playedUci,
+    bestMoveUci,
+    bestMoveSan,
+    bestPvUci,
+    evalBefore,
+    evalBeforeTurn,
+    evalAfter,
+    evalAfterTurn,
+    secondBestScore,
+    winBefore,
+    winLoss,
+    cpLoss,
+  } = params;
+
+  if (isBook || !bestMoveUci || bestMoveUci === playedUci) return undefined;
+  const pv = bestPvUci && bestPvUci.length > 0 ? bestPvUci : [bestMoveUci];
+
+  // 1. Mat forcé manqué
+  if (isForcedWin(evalBefore, evalBeforeTurn, side) && !isForcedWin(evalAfter, evalAfterTurn, side)) {
+    const mateCount = evalBefore.kind === 'mate' ? Math.abs(evalBefore.value) : 0;
+    return {
+      kind: 'missed-mate',
+      side,
+      label: mateCount > 0 ? `Mat en ${mateCount} raté` : 'Mat forcé raté',
+      bestMoveUci,
+      ...(bestMoveSan ? { bestMoveSan } : {}),
+      bestPvUci: pv,
+      evalBefore,
+      evalBeforeTurn,
+      evalAfter,
+      evalAfterTurn,
+      winLoss,
+      cpLoss,
+    };
+  }
+
+  // 2. Avantage gagnant laissé échapper
+  if (winBefore >= 65 && winLoss >= 12) {
+    return {
+      kind: 'missed-win',
+      side,
+      label: 'Gain décisif raté',
+      bestMoveUci,
+      ...(bestMoveSan ? { bestMoveSan } : {}),
+      bestPvUci: pv,
+      evalBefore,
+      evalBeforeTurn,
+      evalAfter,
+      evalAfterTurn,
+      winLoss,
+      cpLoss,
+    };
+  }
+
+  // 3. Tactique ou coup unique manqué
+  const uniqueGap = secondBestScore
+    ? winBefore - scoreToWinPercent(secondBestScore, evalBeforeTurn, side)
+    : 0;
+  if (winLoss >= 10 || cpLoss >= 180 || (uniqueGap >= 12 && winLoss >= 8)) {
+    return {
+      kind: 'missed-tactic',
+      side,
+      label: winBefore < 45 ? 'Contre-jeu tactique raté' : 'Occasion tactique ratée',
+      bestMoveUci,
+      ...(bestMoveSan ? { bestMoveSan } : {}),
+      bestPvUci: pv,
+      evalBefore,
+      evalBeforeTurn,
+      evalAfter,
+      evalAfterTurn,
+      winLoss,
+      cpLoss,
+    };
+  }
+
+  return undefined;
+}
+
 function summarizeSide(moves: readonly ReviewedMove[], side: PieceColor): SideReviewSummary {
   const counts = emptyClassificationCounts();
   let accSum = 0;
   let cpSum = 0;
   let count = 0;
+  let missedOpportunities = 0;
   for (const m of moves) {
     if (m.side !== side) continue;
     count++;
     counts[m.classification]++;
+    if (m.missedOpportunity) missedOpportunities++;
     accSum += m.accuracy;
     cpSum += m.cpLoss;
   }
@@ -344,6 +477,7 @@ function summarizeSide(moves: readonly ReviewedMove[], side: PieceColor): SideRe
     accuracy: count > 0 ? Math.round((accSum / count) * 10) / 10 : 0,
     acpl: count > 0 ? Math.round(cpSum / count) : 0,
     moveCount: count,
+    missedOpportunities,
     counts,
   };
 }
@@ -353,6 +487,8 @@ export function buildGameReviewReport(input: BuildReportInput): GameReviewReport
   const {
     engineName,
     preset,
+    timePerPlyMs,
+    multipv,
     sourceMoves,
     plies,
     startTurn,
@@ -384,6 +520,7 @@ export function buildGameReviewReport(input: BuildReportInput): GameReviewReport
     const bestMoveSan = bestMoveUci && resolveSan ? resolveSan(src.fenBefore, bestMoveUci) : undefined;
     const bestPvUci = bestLine?.pv && bestLine.pv.length > 0 ? bestLine.pv : bestMoveUci ? [bestMoveUci] : undefined;
 
+    const isBook = ply <= bookPlies;
     const classified = classifyMove({
       playedUci: src.uci,
       side,
@@ -393,7 +530,24 @@ export function buildGameReviewReport(input: BuildReportInput): GameReviewReport
       evalAfterTurn: after.turn,
       ...(bestMoveUci ? { bestMoveUci } : {}),
       ...(secondLine ? { secondBestScore: secondLine.score } : {}),
-      isBook: ply <= bookPlies,
+      isBook,
+    });
+
+    const missedOpportunity = detectMissedOpportunity({
+      isBook,
+      side,
+      playedUci: src.uci,
+      ...(bestMoveUci ? { bestMoveUci } : {}),
+      ...(bestMoveSan ? { bestMoveSan } : {}),
+      ...(bestPvUci ? { bestPvUci } : {}),
+      evalBefore: before.score,
+      evalBeforeTurn: before.turn,
+      evalAfter: after.score,
+      evalAfterTurn: after.turn,
+      ...(secondLine ? { secondBestScore: secondLine.score } : {}),
+      winBefore: classified.winBefore,
+      winLoss: classified.winLoss,
+      cpLoss: classified.cpLoss,
     });
 
     const afterLine = after.lines.find((l) => l.rank === 1) ?? after.lines[0];
@@ -421,14 +575,19 @@ export function buildGameReviewReport(input: BuildReportInput): GameReviewReport
       ...(bestMoveUci ? { bestMoveUci } : {}),
       ...(bestMoveSan ? { bestMoveSan } : {}),
       ...(bestPvUci ? { bestPvUci } : {}),
+      ...(before.lines.length > 0 ? { candidateLines: before.lines } : {}),
+      ...(after.lines.length > 0 ? { opponentLines: after.lines } : {}),
       ...(isError && refutationUci ? { refutationUci } : {}),
       ...(isError && refutationPvUci ? { refutationPvUci } : {}),
+      ...(missedOpportunity ? { missedOpportunity } : {}),
     });
   }
 
   return {
     engineName,
     preset,
+    ...(timePerPlyMs !== undefined ? { timePerPlyMs } : {}),
+    ...(multipv !== undefined ? { multipv } : {}),
     totalPlies,
     analyzedPlies,
     plies: normalizedPlies,

@@ -11,7 +11,7 @@ import { createAcropolisBoard3D } from '../../themes/acropolisBoard3d';
 import { createMedievalBoard3D } from '../../themes/medievalBoard3d';
 import { createLotrBoard3D } from '../../themes/lotrBoard3d';
 import { createStudyDeskBoard3D } from '../../themes/studyDeskBoard3d';
-import { ARROW_PALETTE, arrowColor, parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
+import { arrowSpecColor, parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
 import {
   createDragOrigin,
   hasExceededDragThreshold,
@@ -41,8 +41,6 @@ interface Drag3D {
   targetPos: THREE.Vector3;
   hoverSquare: string | null;
 }
-
-const ARROW_COLORS = ARROW_PALETTE.map((c) => Number.parseInt(c.slice(1), 16));
 
 const LIGHT_PRESETS = {
   'studio-warm': { amb: 0xffe9cc, ambI: 0.28, sun: 0xfff1d6, sunI: 2.7, fill: 0x8aa0c0, fillI: 0.32 },
@@ -481,7 +479,8 @@ export class ChessScene3D {
       const len = dir.length();
       if (len < 0.05) continue;
       dir.normalize();
-      const color = ARROW_COLORS[Math.min(Math.max(0, a.rank), ARROW_COLORS.length - 1)] as number;
+      const cssColor = arrowSpecColor(a);
+      const color = Number.parseInt(cssColor.slice(1), 16);
       const headLen = Math.min(0.38, len * 0.44);
       const headR = 0.165 - Math.min(a.rank, 2) * 0.015;
       const shaftR = 0.055 - Math.min(a.rank, 2) * 0.006;
@@ -520,7 +519,7 @@ export class ChessScene3D {
       this.overlayGroup.add(arrowGroup);
 
       if (a.label) {
-        const sprite = this.createArrowLabelSprite(a.label, arrowColor(a.rank));
+        const sprite = this.createArrowLabelSprite(a.label, cssColor);
         if (sprite) {
           sprite.position.lerpVectors(from, to, 0.54);
           sprite.position.y += 0.26;

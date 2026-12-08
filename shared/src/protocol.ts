@@ -8,7 +8,7 @@ export type ClientMessage =
   | { type: 'engine.halt'; role: EngineRole }
   | { type: 'analysis.start'; fen: string; moves: string[]; multipv: number }
   | { type: 'analysis.stop' }
-  | { type: 'review.start'; reviewId: string; engineId: string; startFen: string; moves: string[]; preset: ReviewPresetId }
+  | { type: 'review.start'; reviewId: string; engineId: string; startFen: string; moves: string[]; preset: ReviewPresetId; timePerPlyMs?: number; multipv?: number }
   | { type: 'review.stop'; reviewId?: string };
 
 export type ServerMessage =
@@ -18,7 +18,7 @@ export type ServerMessage =
   | { type: 'engine.log'; role: EngineRole; direction: 'in' | 'out'; line: string }
   | { type: 'engine.error'; role: EngineRole; message: string }
   | { type: 'engine.exit'; role: EngineRole }
-  | { type: 'review.started'; reviewId: string; engineName: string; totalPlies: number; preset: ReviewPresetId }
+  | { type: 'review.started'; reviewId: string; engineName: string; totalPlies: number; preset: ReviewPresetId; timePerPlyMs?: number; multipv?: number }
   | { type: 'review.ply'; reviewId: string; plyEval: PlyEval; completed: number; total: number }
   | { type: 'review.done'; reviewId: string; cancelled: boolean; completed: number; total: number }
   | { type: 'review.error'; reviewId: string; message: string };

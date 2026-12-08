@@ -183,5 +183,66 @@ describe('review domain', () => {
     expect(report.moves[1]?.refutationUci).toBe('d1h5');
     expect(report.white.accuracy).toBe(100);
     expect(report.black.acpl).toBeGreaterThan(250);
+    expect(report.black.missedOpportunities).toBe(1);
+    expect(report.moves[1]?.candidateLines).toHaveLength(1);
+    expect(report.moves[1]?.opponentLines).toHaveLength(1);
+  });
+
+  it('détecte les occasions ratées (mat raté, gain décisif raté, tactique ratée) avec PV complète', () => {
+    const longPv = ['d1h5', 'g7g6', 'h5e5', 'f8e7', 'e5h8', 'e7f8', 'h8h7', 'd7d6', 'h7g6', 'e8e7'];
+    const plies: Array<PlyEval | null> = [
+      // Ply 0 (Blancs) : mat en 3 disponible, mais Blancs jouent a2a3 -> eval tombe à +120 cp
+      {
+        ply: 0,
+        turn: 'w',
+        bestMove: 'd1h5',
+        score: { kind: 'mate', value: 3 },
+        lines: [
+          { rank: 1, score: { kind: 'mate', value: 3 }, pv: longPv, depth: 18 },
+          { rank: 2, score: { kind: 'cp', value: 90 }, pv: ['g1f3'], depth: 18 },
+        ],
+      },
+      // Ply 1 (Noirs) : avantage gagnant (+300 cp pour Noirs) mais Noirs ratent le gain et laissent égalité (0 cp)
+      {
+        ply: 1,
+        turn: 'b',
+        bestMove: 'd8h4',
+        score: { kind: 'cp', value: 300 },
+        lines: [
+          { rank: 1, score: { kind: 'cp', value: 300 }, pv: ['d8h4', 'g2g3', 'h4e4'], depth: 16 },
+          { rank: 2, score: { kind: 'cp', value: 20 }, pv: ['a7a6'], depth: 16 },
+        ],
+      },
+      {
+        ply: 2,
+        turn: 'w',
+        bestMove: 'e2e4',
+        score: { kind: 'cp', value: 10 },
+        lines: [{ rank: 1, score: { kind: 'cp', value: 10 }, pv: ['e2e4'], depth: 16 }],
+      },
+    ];
+
+    const report = buildGameReviewReport({
+      engineName: 'Stockfish',
+      preset: 'balanced',
+      timePerPlyMs: 1200,
+      multipv: 3,
+      startTurn: 'w',
+      sourceMoves: [
+        { uci: 'a2a3', san: 'a3', fenBefore: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' },
+        { uci: 'a7a6', san: 'a6', fenBefore: 'rnbqkbnr/pppppppp/8/8/8/P7/1PPPPPPP/RNBQKBNR b KQkq - 0 1' },
+      ],
+      plies,
+      resolveSan: (_f, uci) => (uci === 'd1h5' ? 'Qh5' : uci === 'd8h4' ? 'Qh4' : uci),
+    });
+
+    expect(report.timePerPlyMs).toBe(1200);
+    expect(report.multipv).toBe(3);
+    expect(report.moves[0]?.missedOpportunity?.kind).toBe('missed-mate');
+    expect(report.moves[0]?.missedOpportunity?.label).toBe('Mat en 3 raté');
+    expect(report.moves[0]?.missedOpportunity?.bestPvUci).toEqual(longPv);
+    expect(report.moves[1]?.missedOpportunity?.kind).toBe('missed-win');
+    expect(report.white.missedOpportunities).toBe(1);
+    expect(report.black.missedOpportunities).toBe(1);
   });
 });

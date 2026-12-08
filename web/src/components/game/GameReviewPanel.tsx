@@ -1,27 +1,35 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  REVIEW_PRESETS,
+  MAX_REVIEW_MULTIPV,
+  MAX_REVIEW_TIME_MS,
+  MIN_REVIEW_MULTIPV,
+  MIN_REVIEW_TIME_MS,
+  REVIEW_TIME_PRESETS,
   type EngineConfig,
   type GameReviewReport,
   type MoveClassification,
   type ReviewedMove,
-  type ReviewPresetId,
   type SideReviewSummary,
 } from '@rcg/shared';
-import { fenAt, pvToSan, type GameState } from '../../domain/chessGame';
+import { fenAt, type GameState } from '../../domain/chessGame';
 import { buildPgnFilename, downloadPgnFile, formatAnnotatedPgn, type PgnMetadata } from '../../domain/pgnExport';
+import { analyzePositionDangers, type SideDanger } from '../../domain/tacticalThreats';
 import type { ReviewRunStatus } from '../../state/useGameReview';
+import type { PvPreviewRequest, PvPreviewState } from '../../state/usePvPreview';
 import { formatScore } from '../board/EvalBar';
 import { Icon } from '../ui/Icon';
 import { EvalCurveChart } from './EvalCurveChart';
+import { PvLinePlayer } from './PvLinePlayer';
 import styles from './GameReviewPanel.module.css';
 
 interface Props {
   engines: readonly EngineConfig[];
   engineId: string | null;
   onEngineChange: (id: string) => void;
-  preset: ReviewPresetId;
-  onPresetChange: (p: ReviewPresetId) => void;
+  timePerPlyMs: number;
+  onTimePerPlyChange: (ms: number) => void;
+  multipv: number;
+  onMultipvChange: (n: number) => void;
   status: ReviewRunStatus;
   progress: { completed: number; total: number };
   error: string | null;
@@ -31,11 +39,18 @@ interface Props {
   pgnMetadata: PgnMetadata;
   whiteName: string;
   blackName: string;
+  activePreview: PvPreviewState | null;
+  onOpenPreview: (req: PvPreviewRequest) => void;
+  onGotoPreviewStep: (stepIndex: number) => void;
+  onTogglePreviewAutoPlay: () => void;
+  onClosePreview: () => void;
   onStart: () => void;
   onStop: () => void;
   onGotoPly: (ply: number) => void;
   onOpenEngines: () => void;
 }
+
+type NavCategory = 'errors' | 'missed' | 'dangers';
 
 const LABELS: Record<MoveClassification, string> = {
   book: 'Théorie',
@@ -48,10 +63,16 @@ const LABELS: Record<MoveClassification, string> = {
   blunder: 'Gaffe ??',
 };
 
-const PRESET_ORDER: ReviewPresetId[] = ['fast', 'balanced', 'deep'];
-
 function isErrorMove(m: ReviewedMove): boolean {
   return m.classification === 'inaccuracy' || m.classification === 'mistake' || m.classification === 'blunder';
+}
+
+function hasMoveDanger(m: ReviewedMove): boolean {
+  if (isErrorMove(m)) return true;
+  const topOpp = m.opponentLines?.[0];
+  if (!topOpp) return false;
+  if (topOpp.score.kind === 'mate' && topOpp.score.value > 0) return true;
+  return topOpp.score.kind === 'cp' && topOpp.score.value >= 180;
 }
 
 function badgeClass(c: MoveClassification): string {
@@ -60,6 +81,19 @@ function badgeClass(c: MoveClassification): string {
   if (c === 'mistake') return styles.badgeMistake ?? '';
   if (c === 'blunder') return styles.badgeBlunder ?? '';
   return styles.badgeGood ?? '';
+}
+
+function formatSec(ms: number): string {
+  const s = ms / 1000;
+  return s < 1 ? `${s.toFixed(1).replace('.', ',')}s` : Number.isInteger(s) ? `${s}s` : `${s.toFixed(1).replace('.', ',')}s`;
+}
+
+function formatTotalEstimate(totalPlies: number, timePerPlyMs: number): string {
+  const totalSec = Math.max(1, Math.round((totalPlies * timePerPlyMs) / 1000));
+  if (totalSec < 60) return `~${totalSec} s`;
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return s > 0 ? `~${m} min ${s} s` : `~${m} min`;
 }
 
 function renderSideSummary(label: string, side: 'w' | 'b', summary: SideReviewSummary) {
@@ -80,49 +114,88 @@ function renderSideSummary(label: string, side: 'w' | 'b', summary: SideReviewSu
         <span className={styles.countItem}><span>Impréc.</span><span className={`${styles.countVal} ${styles.cWarn}`}>{summary.counts.inaccuracy}</span></span>
         <span className={styles.countItem}><span>Erreurs</span><span className={`${styles.countVal} ${styles.cMistake}`}>{summary.counts.mistake}</span></span>
         <span className={styles.countItem}><span>Gaffes</span><span className={`${styles.countVal} ${styles.cErr}`}>{summary.counts.blunder}</span></span>
-        <span className={styles.countItem}><span>Théorie</span><span className={styles.countVal}>{summary.counts.book}</span></span>
+        <span className={styles.countItem}><span>Ratées</span><span className={`${styles.countVal} ${styles.cWarn}`}>{summary.missedOpportunities}</span></span>
       </div>
     </div>
   );
 }
 
 export function GameReviewPanel(p: Props) {
-  const [errorFilter, setErrorFilter] = useState<'all' | 'w' | 'b'>('all');
+  const [navCategory, setNavCategory] = useState<NavCategory>('errors');
+  const [sideFilter, setSideFilter] = useState<'all' | 'w' | 'b'>('all');
+  const [replaying, setReplaying] = useState(false);
 
-  const errorPlies = useMemo(() => {
+  // Stoppe le rejeu auto si une variante PV est ouverte ou si la fin est atteinte
+  useEffect(() => {
+    if (p.activePreview && replaying) {
+      setReplaying(false);
+    }
+  }, [p.activePreview, replaying]);
+
+  useEffect(() => {
+    if (!replaying) return;
+    if (p.game.ply >= p.game.moves.length) {
+      setReplaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      p.onGotoPly(p.game.ply + 1);
+    }, 1100);
+    return () => window.clearTimeout(timer);
+  }, [replaying, p.game.ply, p.game.moves.length, p.onGotoPly]);
+
+  const matchingPlies = useMemo(() => {
     if (!p.report) return [];
     return p.report.moves
-      .filter((m) => isErrorMove(m) && (errorFilter === 'all' || m.side === errorFilter))
+      .filter((m) => {
+        if (sideFilter !== 'all' && m.side !== sideFilter) return false;
+        if (navCategory === 'errors') return isErrorMove(m);
+        if (navCategory === 'missed') return Boolean(m.missedOpportunity);
+        return hasMoveDanger(m);
+      })
       .map((m) => m.ply);
-  }, [p.report, errorFilter]);
+  }, [p.report, navCategory, sideFilter]);
 
-  const prevErrorPly = useMemo(() => {
-    for (let i = errorPlies.length - 1; i >= 0; i--) {
-      if (errorPlies[i]! < p.game.ply) return errorPlies[i]!;
+  const prevMatchPly = useMemo(() => {
+    for (let i = matchingPlies.length - 1; i >= 0; i--) {
+      if (matchingPlies[i]! < p.game.ply) return matchingPlies[i]!;
     }
     return null;
-  }, [errorPlies, p.game.ply]);
+  }, [matchingPlies, p.game.ply]);
 
-  const nextErrorPly = useMemo(() => {
-    for (let i = 0; i < errorPlies.length; i++) {
-      if (errorPlies[i]! > p.game.ply) return errorPlies[i]!;
+  const nextMatchPly = useMemo(() => {
+    for (let i = 0; i < matchingPlies.length; i++) {
+      if (matchingPlies[i]! > p.game.ply) return matchingPlies[i]!;
     }
     return null;
-  }, [errorPlies, p.game.ply]);
+  }, [matchingPlies, p.game.ply]);
 
   const currentMove = p.game.ply > 0 ? p.movesByPly.get(p.game.ply) ?? null : null;
-  const bestLineSan = useMemo(() => {
-    if (!currentMove?.bestPvUci || currentMove.bestPvUci.length === 0) return [];
-    return pvToSan(fenAt(p.game, currentMove.ply - 1), currentMove.bestPvUci, 6);
-  }, [currentMove, p.game]);
+  const currentFen = fenAt(p.game, p.game.ply);
+  const currentPlyEval = p.report?.plies[p.game.ply] ?? null;
 
-  const refutationSan = useMemo(() => {
-    if (!currentMove?.refutationPvUci || currentMove.refutationPvUci.length === 0) return [];
-    return pvToSan(fenAt(p.game, currentMove.ply), currentMove.refutationPvUci, 5);
-  }, [currentMove, p.game]);
+  const dangers = useMemo(
+    () => analyzePositionDangers({ fen: currentFen, plyEval: currentPlyEval, currentMove }),
+    [currentFen, currentPlyEval, currentMove],
+  );
+
+  // Lignes candidates : avant le coup courant (si ply > 0), sinon depuis la position initiale
+  const candidateBasePly = currentMove ? currentMove.ply - 1 : 0;
+  const candidateBaseFen = fenAt(p.game, candidateBasePly);
+  const candidateTurn = currentMove ? currentMove.evalBeforeTurn : (currentPlyEval?.turn ?? 'w');
+  const candidateLines = useMemo(() => {
+    if (currentMove?.candidateLines && currentMove.candidateLines.length > 0) {
+      return currentMove.candidateLines;
+    }
+    if (!currentMove && currentPlyEval?.lines && currentPlyEval.lines.length > 0) {
+      return currentPlyEval.lines;
+    }
+    return [];
+  }, [currentMove, currentPlyEval]);
 
   const pct = p.progress.total > 0 ? Math.min(100, Math.round((p.progress.completed / p.progress.total) * 100)) : 0;
   const isRunning = p.status === 'running';
+  const totalPliesCount = p.game.moves.length + 1;
 
   const downloadRawPgn = () => {
     const text = formatAnnotatedPgn(p.game, p.pgnMetadata);
@@ -135,12 +208,51 @@ export function GameReviewPanel(p: Props) {
     downloadPgnFile(text, `${base}_analyse.pgn`);
   };
 
+  const toggleReplay = () => {
+    if (replaying) {
+      setReplaying(false);
+      return;
+    }
+    if (p.activePreview) p.onClosePreview();
+    if (p.game.ply >= p.game.moves.length) p.onGotoPly(0);
+    setReplaying(true);
+  };
+
+  const renderDangerItem = (d: SideDanger) => (
+    <div key={d.id} className={styles.dangerItem}>
+      <div className={styles.dangerRow}>
+        <span className={`${styles.sevDot} ${styles[`sev_${d.severity}`] ?? ''}`} aria-hidden />
+        <span className={styles.dangerTitle}>{d.title}</span>
+      </div>
+      {d.detail && <span className={styles.dangerDetail}>{d.detail}</span>}
+      {d.pvUci && d.pvUci.length > 0 && d.baseFen && (
+        <PvLinePlayer
+          lineId={`danger-${p.game.ply}-${d.id}`}
+          title={d.title}
+          kind="danger"
+          basePly={p.game.ply}
+          baseFen={d.baseFen}
+          pvUci={d.pvUci}
+          {...(d.score && d.scoreTurn ? { scoreLabel: formatScore(d.score, d.scoreTurn) } : {})}
+          activePreview={p.activePreview}
+          onOpenPreview={p.onOpenPreview}
+          onGotoStep={p.onGotoPreviewStep}
+          onToggleAutoPlay={p.onTogglePreviewAutoPlay}
+          onClosePreview={p.onClosePreview}
+        />
+      )}
+    </div>
+  );
+
   return (
     <section className={`panel ${styles.wrap}`} aria-label="Bilan Stockfish">
       <div className={styles.headRow}>
-        <h2>Bilan Stockfish</h2>
+        <h2>Bilan & Analyse</h2>
         {p.report && (
-          <span className="chip small mono">{p.report.engineName}</span>
+          <span className="chip small mono">
+            {p.report.engineName}
+            {p.report.timePerPlyMs ? ` · ${formatSec(p.report.timePerPlyMs)}/coup` : ''}
+          </span>
         )}
       </div>
 
@@ -180,25 +292,72 @@ export function GameReviewPanel(p: Props) {
               )}
             </div>
 
-            <div className={styles.presets} role="radiogroup" aria-label="Profondeur d'analyse">
-              {PRESET_ORDER.map((id) => {
-                const spec = REVIEW_PRESETS[id];
-                const active = p.preset === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
+            <div className={styles.timeBlock}>
+              <div className={styles.timeHead}>
+                <span className={styles.timeLabel}>Temps / coup</span>
+                <span className={styles.timeEstimate}>
+                  {formatSec(p.timePerPlyMs)} · {formatTotalEstimate(totalPliesCount, p.timePerPlyMs)} ({totalPliesCount} pos.)
+                </span>
+              </div>
+
+              <div className={styles.timePresets} role="radiogroup" aria-label="Temps de réflexion par coup">
+                {REVIEW_TIME_PRESETS.map((ms) => {
+                  const active = p.timePerPlyMs === ms;
+                  return (
+                    <button
+                      key={ms}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={isRunning}
+                      className={`${styles.presetBtn} ${active ? styles.presetOn : ''}`}
+                      onClick={() => p.onTimePerPlyChange(ms)}
+                    >
+                      {formatSec(ms)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className={styles.fineRow}>
+                <input
+                  type="range"
+                  min={MIN_REVIEW_TIME_MS}
+                  max={Math.min(MAX_REVIEW_TIME_MS, 10_000)}
+                  step={100}
+                  disabled={isRunning}
+                  value={Math.min(10_000, p.timePerPlyMs)}
+                  aria-label="Curseur temps de réflexion en millisecondes"
+                  onChange={(e) => p.onTimePerPlyChange(Number(e.target.value))}
+                />
+                <label className={styles.secInputWrap} title="Temps précis par coup en secondes (0,1 à 30 s)">
+                  <input
+                    type="number"
+                    min={MIN_REVIEW_TIME_MS / 1000}
+                    max={MAX_REVIEW_TIME_MS / 1000}
+                    step={0.1}
                     disabled={isRunning}
-                    className={`${styles.presetBtn} ${active ? styles.presetOn : ''}`}
-                    onClick={() => p.onPresetChange(id)}
-                    title={`Profondeur ${spec.depth}, MultiPV ${spec.multipv}`}
+                    value={Number((p.timePerPlyMs / 1000).toFixed(1))}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val) && val > 0) p.onTimePerPlyChange(val * 1000);
+                    }}
+                  />
+                  <span>s</span>
+                </label>
+                <label className={styles.linesSelect} title="Nombre de meilleures lignes calculées par coup">
+                  <span>Lignes</span>
+                  <select
+                    disabled={isRunning}
+                    value={p.multipv}
+                    onChange={(e) => p.onMultipvChange(Number(e.target.value))}
                   >
-                    {spec.label}
-                  </button>
-                );
-              })}
+                    {Array.from({ length: MAX_REVIEW_MULTIPV - MIN_REVIEW_MULTIPV + 1 }, (_, i) => MIN_REVIEW_MULTIPV + i).map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -226,6 +385,29 @@ export function GameReviewPanel(p: Props) {
             </p>
           )}
 
+          {/* Barre de rejeu de la partie */}
+          <div className={styles.replayBar} role="group" aria-label="Rejeu de la partie">
+            <button type="button" className="btn-compact" disabled={p.game.ply <= 0} onClick={() => { setReplaying(false); p.onGotoPly(0); }} title="Début">
+              <Icon name="first" size={14} />
+            </button>
+            <button type="button" className="btn-compact" disabled={p.game.ply <= 0} onClick={() => { setReplaying(false); p.onGotoPly(p.game.ply - 1); }} title="Coup précédent">
+              <Icon name="prev" size={14} />
+            </button>
+            <button type="button" className={`btn-compact ${replaying ? 'primary' : ''}`} onClick={toggleReplay} title={replaying ? 'Mettre en pause le rejeu' : 'Rejouer la partie automatiquement'}>
+              <Icon name={replaying ? 'pause' : 'play'} size={13} />
+              <span>{replaying ? 'Pause' : 'Rejouer'}</span>
+            </button>
+            <button type="button" className="btn-compact" disabled={p.game.ply >= p.game.moves.length} onClick={() => { setReplaying(false); p.onGotoPly(p.game.ply + 1); }} title="Coup suivant">
+              <Icon name="next" size={14} />
+            </button>
+            <button type="button" className="btn-compact" disabled={p.game.ply >= p.game.moves.length} onClick={() => { setReplaying(false); p.onGotoPly(p.game.moves.length); }} title="Fin">
+              <Icon name="last" size={14} />
+            </button>
+            <span className={styles.plyCounter}>
+              {p.game.ply}/{p.game.moves.length}
+            </span>
+          </div>
+
           {p.report && (
             <>
               <div className={styles.summaryGrid}>
@@ -236,96 +418,205 @@ export function GameReviewPanel(p: Props) {
               <EvalCurveChart report={p.report} currentPly={p.game.ply} onSelectPly={p.onGotoPly} />
 
               <div className={styles.navBar}>
-                <div className={styles.sideFilter} role="group" aria-label="Filtrer les erreurs par camp">
-                  {([['all', 'Tous'], ['w', 'Blancs'], ['b', 'Noirs']] as const).map(([val, lbl]) => (
+                <div className={styles.sideFilter} role="group" aria-label="Type de moment clé">
+                  {([
+                    ['errors', 'Erreurs'],
+                    ['missed', 'Ratées'],
+                    ['dangers', 'Dangers'],
+                  ] as const).map(([val, lbl]) => (
                     <button
                       key={val}
                       type="button"
-                      className={errorFilter === val ? styles.sideFilterOn : ''}
-                      onClick={() => setErrorFilter(val)}
+                      className={navCategory === val ? styles.sideFilterOn : ''}
+                      onClick={() => setNavCategory(val)}
                     >
                       {lbl}
                     </button>
                   ))}
                 </div>
-                <div className="row" style={{ gap: 6 }}>
+                <div className={styles.sideFilter} role="group" aria-label="Filtrer par camp">
+                  {([['all', 'Tous'], ['w', 'Blancs'], ['b', 'Noirs']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={sideFilter === val ? styles.sideFilterOn : ''}
+                      onClick={() => setSideFilter(val)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div className="row" style={{ gap: 4 }}>
                   <button
                     type="button"
                     className="btn-compact"
-                    disabled={prevErrorPly === null}
-                    onClick={() => prevErrorPly !== null && p.onGotoPly(prevErrorPly)}
-                    title="Aller à l'erreur précédente"
+                    disabled={prevMatchPly === null}
+                    onClick={() => prevMatchPly !== null && p.onGotoPly(prevMatchPly)}
+                    title="Moment précédent"
                   >
                     <Icon name="prev" size={13} /> Préc.
                   </button>
                   <button
                     type="button"
                     className="btn-compact"
-                    disabled={nextErrorPly === null}
-                    onClick={() => nextErrorPly !== null && p.onGotoPly(nextErrorPly)}
-                    title="Aller à l'erreur suivante"
+                    disabled={nextMatchPly === null}
+                    onClick={() => nextMatchPly !== null && p.onGotoPly(nextMatchPly)}
+                    title="Moment suivant"
                   >
                     Suiv. <Icon name="next" size={13} />
                   </button>
                 </div>
               </div>
+            </>
+          )}
 
-              {currentMove ? (
-                <div className={styles.moveBox}>
-                  <div className={styles.moveHead}>
-                    <span className={styles.moveTitle}>
-                      {currentMove.moveNumber}{currentMove.side === 'w' ? '.' : '...'} {currentMove.san}{currentMove.nag}
-                    </span>
+          {/* Fiche détaillée du coup courant */}
+          <div className={styles.moveBox}>
+            {currentMove ? (
+              <>
+                <div className={styles.moveHead}>
+                  <span className={styles.moveTitle}>
+                    {currentMove.moveNumber}{currentMove.side === 'w' ? '.' : '...'} {currentMove.san}{currentMove.nag}
+                  </span>
+                  <div className="row" style={{ gap: 4 }}>
+                    {currentMove.missedOpportunity && (
+                      <span className={`${styles.badge} ${styles.badgeMissed}`}>Occasion ratée</span>
+                    )}
                     <span className={`${styles.badge} ${badgeClass(currentMove.classification)}`}>
                       {LABELS[currentMove.classification]}
                     </span>
                   </div>
+                </div>
 
-                  <div className={styles.evalLine}>
-                    <span>
-                      Éval :{' '}
-                      <strong className="mono">{formatScore(currentMove.evalBefore, currentMove.evalBeforeTurn)}</strong>
-                      {' → '}
-                      <strong className="mono">{formatScore(currentMove.evalAfter, currentMove.evalAfterTurn)}</strong>
-                    </span>
-                    {currentMove.cpLoss > 0 && (
-                      <span className="mono muted">−{(currentMove.cpLoss / 100).toFixed(2)} pions</span>
-                    )}
+                <div className={styles.evalLine}>
+                  <span>
+                    Éval :{' '}
+                    <strong className="mono">{formatScore(currentMove.evalBefore, currentMove.evalBeforeTurn)}</strong>
+                    {' → '}
+                    <strong className="mono">{formatScore(currentMove.evalAfter, currentMove.evalAfterTurn)}</strong>
+                  </span>
+                  {currentMove.cpLoss > 0 && (
+                    <span className="mono muted">−{(currentMove.cpLoss / 100).toFixed(2)} pions</span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="muted small">
+                Position initiale ({p.game.moves.length} demi-coups). Utilisez la barre de rejeu ou cliquez sur un coup pour inspecter chaque position.
+              </div>
+            )}
+
+            {/* Occasion ratée */}
+            {currentMove?.missedOpportunity && (
+              <div className={styles.sectionBlock}>
+                <div className={styles.sectionHead}>
+                  <span className={styles.sectionTitleWarn}>
+                    {currentMove.missedOpportunity.label}
+                    {currentMove.missedOpportunity.bestMoveSan ? ` · ${currentMove.missedOpportunity.bestMoveSan}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-compact"
+                    onClick={() => p.onGotoPly(currentMove.ply - 1)}
+                    title="Revenir juste avant ce coup"
+                  >
+                    <Icon name="eye" size={12} /> Avant le coup
+                  </button>
+                </div>
+                <PvLinePlayer
+                  lineId={`missed-${currentMove.ply}`}
+                  title={currentMove.missedOpportunity.label}
+                  kind="missed"
+                  basePly={currentMove.ply - 1}
+                  baseFen={fenAt(p.game, currentMove.ply - 1)}
+                  pvUci={currentMove.missedOpportunity.bestPvUci}
+                  scoreLabel={formatScore(currentMove.missedOpportunity.evalBefore, currentMove.missedOpportunity.evalBeforeTurn)}
+                  activePreview={p.activePreview}
+                  onOpenPreview={p.onOpenPreview}
+                  onGotoStep={p.onGotoPreviewStep}
+                  onToggleAutoPlay={p.onTogglePreviewAutoPlay}
+                  onClosePreview={p.onClosePreview}
+                />
+              </div>
+            )}
+
+            {/* Meilleurs coups du moteur (PV complètes cliquables jusqu'au bout) */}
+            {candidateLines.length > 0 && (
+              <div className={styles.sectionBlock}>
+                <div className={styles.sectionHead}>
+                  <span className={styles.sectionTitle}>
+                    {currentMove
+                      ? `Meilleurs coups possibles (${candidateLines.length})`
+                      : `Meilleures suites (${candidateLines.length})`}
+                  </span>
+                  {currentMove && (
+                    <button
+                      type="button"
+                      className="btn-compact"
+                      onClick={() => p.onGotoPly(currentMove.ply - 1)}
+                      title="Afficher la position avant le coup"
+                    >
+                      <Icon name="eye" size={12} /> Position avant
+                    </button>
+                  )}
+                </div>
+                <div className={styles.linesStack}>
+                  {candidateLines.map((line) => (
+                    <PvLinePlayer
+                      key={`${candidateBasePly}-rank-${line.rank}`}
+                      lineId={`cand-${candidateBasePly}-${line.rank}`}
+                      title={line.rank === 1 ? 'Meilleure ligne moteur' : `Alternative #${line.rank}`}
+                      kind={line.rank === 1 ? 'best' : 'alt'}
+                      basePly={candidateBasePly}
+                      baseFen={candidateBaseFen}
+                      pvUci={line.pv}
+                      scoreLabel={formatScore(line.score, candidateTurn)}
+                      {...(line.depth !== undefined ? { depth: line.depth } : {})}
+                      activePreview={p.activePreview}
+                      onOpenPreview={p.onOpenPreview}
+                      onGotoStep={p.onGotoPreviewStep}
+                      onToggleAutoPlay={p.onTogglePreviewAutoPlay}
+                      onClosePreview={p.onClosePreview}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Dangers sur ce coup — des 2 côtés (Blancs & Noirs) */}
+            <div className={styles.sectionBlock}>
+              <div className={styles.sectionHead}>
+                <span className={styles.sectionTitle}>Dangers sur cette position (2 côtés)</span>
+              </div>
+              <div className={styles.dangersGrid}>
+                <div className={styles.dangerCol}>
+                  <div className={styles.dangerColHead}>
+                    <span className={`${styles.sideDot} ${styles.dotW}`} />
+                    <span>Dangers Blancs</span>
+                    <span className={styles.dangerCount}>{dangers.white.length}</span>
                   </div>
-
-                  {currentMove.bestMoveUci && currentMove.bestMoveUci !== currentMove.uci && bestLineSan.length > 0 && (
-                    <div className={styles.pvBox}>
-                      <div className="row between" style={{ gap: 6 }}>
-                        <span>
-                          Meilleur : <strong className="mono" style={{ color: 'var(--ok)' }}>{currentMove.bestMoveSan ?? bestLineSan[0]}</strong>
-                        </span>
-                        <button
-                          type="button"
-                          className="btn-compact"
-                          onClick={() => p.onGotoPly(currentMove.ply - 1)}
-                          title="Afficher la position avant le coup et la flèche du meilleur coup"
-                        >
-                          <Icon name="eye" size={13} /> Voir avant le coup
-                        </button>
-                      </div>
-                      <span className={styles.pvText}>{bestLineSan.join(' ')}</span>
-                    </div>
-                  )}
-
-                  {isErrorMove(currentMove) && refutationSan.length > 0 && (
-                    <div className={styles.pvBox}>
-                      <span className="muted">Réfutation adverse :</span>
-                      <span className={styles.pvText}>{refutationSan.join(' ')}</span>
-                    </div>
+                  {dangers.white.length === 0 ? (
+                    <span className={styles.dangerNone}>Aucun danger immédiat</span>
+                  ) : (
+                    dangers.white.map(renderDangerItem)
                   )}
                 </div>
-              ) : (
-                <div className="muted small">
-                  Position initiale ({p.game.moves.length} demi-coups). Cliquez sur la courbe ou un coup pour inspecter l'évaluation.
+
+                <div className={styles.dangerCol}>
+                  <div className={styles.dangerColHead}>
+                    <span className={`${styles.sideDot} ${styles.dotB}`} />
+                    <span>Dangers Noirs</span>
+                    <span className={styles.dangerCount}>{dangers.black.length}</span>
+                  </div>
+                  {dangers.black.length === 0 ? (
+                    <span className={styles.dangerNone}>Aucun danger immédiat</span>
+                  ) : (
+                    dangers.black.map(renderDangerItem)
+                  )}
                 </div>
-              )}
-            </>
-          )}
+              </div>
+            </div>
+          </div>
 
           <div className={styles.footerActions}>
             <button type="button" onClick={downloadRawPgn}>
