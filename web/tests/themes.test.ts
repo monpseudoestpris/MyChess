@@ -43,9 +43,9 @@ describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
     expect(getPieceStyle(undefined).id).toBe(DEFAULT_PIECE_STYLE_ID);
   });
 
-  it('expose 13 modèles 3D de pièces (Staunton, Grec, Romain, Médiéval, Terre du Milieu, Blood Bowl, Filigrane, ibra-kdbra, CIS-Ajay, Morph Chess) avec jeux de couleurs distincts', () => {
+  it('expose 14 modèles 3D de pièces (Staunton, Grec, Romain, Médiéval, Terre du Milieu, Royaume & Morts-Vivants, Blood Bowl, Filigrane, ibra-kdbra, CIS-Ajay, Morph Chess) avec jeux de couleurs distincts', () => {
     const models = listPieceModels();
-    expect(models.length).toBe(13);
+    expect(models.length).toBe(14);
     const ids = new Set(models.map((m) => m.id));
     expect(ids.size).toBe(models.length);
     const defaultStyles = new Set(models.map((m) => m.defaultPieceStyleId));
@@ -57,6 +57,7 @@ describe('boardThemes, pieceStyles & pieceModelRegistry', () => {
     expect(getPieceModel('procedural-roman').defaultPieceStyleId).toBe('roman-gold-terracotta');
     expect(getPieceModel('procedural-medieval').defaultPieceStyleId).toBe('medieval-bronze-iron');
     expect(getPieceModel('procedural-lotr').defaultPieceStyleId).toBe('lotr-ivory-obsidian');
+    expect(getPieceModel('procedural-gothic-undead').defaultPieceStyleId).toBe('ivory-gold-undead-moss');
     expect(getPieceModel('procedural-bloodbowl').defaultPieceStyleId).toBe('bloodbowl-waaagh');
     expect(getPieceModel('procedural-filigree').defaultPieceStyleId).toBe('elvish-metal');
     expect(getPieceModel('morph-ruby').usesOwnMaterials).toBe(true);

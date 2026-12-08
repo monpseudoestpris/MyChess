@@ -340,6 +340,26 @@ const lotrIvoryObsidian: PieceStyleDefinition = {
   },
 };
 
+const ivoryGoldUndeadMoss: PieceStyleDefinition = {
+  id: 'ivory-gold-undead-moss',
+  name: 'Ivoire Royal & Vert Nécropole',
+  description: 'Marbre d’ivoire clair cerclé d’or contre résine vert mousse mort-vivant sur bronze sombre.',
+  palette2d: {
+    whiteGradient: ['#f7f4ec', '#e2dac8', '#b8ab92'],
+    blackGradient: ['#6e8249', '#4a5c32', '#202b14'],
+    whiteStroke: '#6b5320',
+    blackStroke: '#121a0b',
+    whiteAccent: '#8a6922',
+    blackAccent: '#b8c996',
+    strokeWidth: 0.015,
+    shadow: true,
+  },
+  scene3d: {
+    whitePieceMaterial: { kind: 'marble', base: '#eae3d4', accent: '#c2b399', roughness: 0.42, metalness: 0.10 },
+    blackPieceMaterial: { kind: 'slate', base: '#4a5c32', accent: '#243018', roughness: 0.58, metalness: 0.14 },
+  },
+};
+
 const registry = new Map<string, PieceStyleDefinition>();
 
 export const DEFAULT_PIECE_STYLE_ID = 'classic-ivory';
@@ -375,4 +395,5 @@ export function getPieceStyle(id?: string): PieceStyleDefinition {
   romanGoldTerracotta,
   medievalBronzeIron,
   lotrIvoryObsidian,
+  ivoryGoldUndeadMoss,
 ].forEach(registerPieceStyle);

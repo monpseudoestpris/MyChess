@@ -3,6 +3,7 @@ import { ProceduralGreekProvider } from './greekGeometry3d';
 import { ProceduralRomanProvider } from './romanGeometry3d';
 import { ProceduralMedievalProvider } from './medievalGeometry3d';
 import { ProceduralLotrProvider } from './lotrGeometry3d';
+import { ProceduralGothicUndeadProvider } from './gothicUndeadGeometry3d';
 import { ProceduralBloodBowlProvider } from './bloodBowlGeometry3d';
 import { ProceduralFiligreeProvider } from './filigreeGeometry3d';
 import { CisAjayGltfPieceProvider, IbraJsonPieceProvider } from './externalPieceProviders';
@@ -19,6 +20,8 @@ export function createPieceSetProvider(modelId: string): PieceSetProvider {
       return new ProceduralMedievalProvider();
     case 'procedural-lotr':
       return new ProceduralLotrProvider();
+    case 'procedural-gothic-undead':
+      return new ProceduralGothicUndeadProvider();
     case 'procedural-bloodbowl':
       return new ProceduralBloodBowlProvider();
     case 'procedural-filigree':

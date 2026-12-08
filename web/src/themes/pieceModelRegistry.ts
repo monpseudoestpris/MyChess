@@ -61,6 +61,15 @@ const MODELS: readonly PieceModelDefinition[] = [
     defaultPieceStyleId: 'lotr-ivory-obsidian',
   },
   {
+    id: 'procedural-gothic-undead',
+    name: 'Royaume & Morts-Vivants (sculpté)',
+    description: '12 sculptures asymétriques : Royaume d’Ivoire cerclé d’or (bustes royaux, destrier cuirassé, tour crénelée) vs Légion Mort-Vivante vert mousse (crânes couronnés, tour en ruine)',
+    source: 'MyChess',
+    kind: 'procedural',
+    usesOwnMaterials: false,
+    defaultPieceStyleId: 'ivory-gold-undead-moss',
+  },
+  {
     id: 'procedural-bloodbowl',
     name: 'Blood Bowl (Orques & Ogres)',
     description: 'Linemen au ballon clouté, Blockers Orques Noirs, Sanglier, Chaman, Ogre & Big Boss',
