@@ -25,6 +25,8 @@ interface Props extends Omit<BoardViewProps, 'themeId' | 'pieceStyleId' | 'piece
   onPieceModelChange?: (id: string) => void;
   arrowsEnabled?: boolean;
   onToggleArrows?: () => void;
+  scanActive?: boolean;
+  onToggleScan?: () => void;
   onFlip: () => void;
 }
 
@@ -33,7 +35,7 @@ export function ChessBoardContainer({
   pieceStyleId = DEFAULT_PIECE_STYLE_ID, onPieceStyleChange,
   pieceModel2dId = DEFAULT_PIECE_MODEL_2D_ID, onPieceModel2dChange,
   pieceModelId = DEFAULT_PIECE_MODEL_ID, onPieceModelChange,
-  arrowsEnabled, onToggleArrows, onFlip, ...view
+  arrowsEnabled, onToggleArrows, scanActive, onToggleScan, onFlip, ...view
 }: Props) {
   const handle = useRef<Board3DHandle | null>(null);
   const [, force] = useState(0);
@@ -85,6 +87,18 @@ export function ChessBoardContainer({
           )}
         </div>
         <div className="board-toolbar-group">
+          {onToggleScan && (
+            <button
+              type="button"
+              className={scanActive ? 'on' : ''}
+              onClick={onToggleScan}
+              aria-pressed={Boolean(scanActive)}
+              title="Surligner les pièces non défendues et en prise (maintenir Alt ou cliquer)"
+            >
+              <Icon name="eye" size={15} />
+              {scanActive ? 'Scan ON' : 'Scan (Alt)'}
+            </button>
+          )}
           {onToggleArrows && (
             <button
               type="button"

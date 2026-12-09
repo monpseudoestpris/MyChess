@@ -19,6 +19,10 @@ interface Props {
   onHint: () => void;
   onReveal: () => void;
   onViewFullGame: () => void;
+  hasToleranceEngine?: boolean;
+  engineTolerance?: boolean;
+  verifyingGuess?: boolean;
+  onEngineToleranceChange?: (v: boolean) => void;
 }
 
 export function GuessMoveControls({
@@ -37,6 +41,10 @@ export function GuessMoveControls({
   onHint,
   onReveal,
   onViewFullGame,
+  hasToleranceEngine = false,
+  engineTolerance = true,
+  verifyingGuess = false,
+  onEngineToleranceChange,
 }: Props) {
   return (
     <div className="guess-box">
@@ -104,6 +112,21 @@ export function GuessMoveControls({
         </div>
       )}
 
+      {mode !== 'browse' && hasToleranceEngine && onEngineToleranceChange && (
+        <label
+          className="check small"
+          style={{ marginTop: 4 }}
+          title="Accepte toute alternative que Stockfish évalue à moins de 0,30 pion (3,5 % Win) du meilleur coup"
+        >
+          <input
+            type="checkbox"
+            checked={engineTolerance}
+            onChange={(e) => onEngineToleranceChange(e.target.checked)}
+          />
+          <span>Tolérance Stockfish (valide les alternatives ≤ 0,3 pion)</span>
+        </label>
+      )}
+
       {mode !== 'browse' && session && (
         <>
           <div className="guess-stats small">
@@ -128,7 +151,13 @@ export function GuessMoveControls({
             </p>
           )}
 
-          {session.feedback && (
+          {verifyingGuess && (
+            <p className="note small" role="status">
+              Stockfish vérifie la valeur de votre alternative…
+            </p>
+          )}
+
+          {session.feedback && !verifyingGuess && (
             <p className={`note small ${session.feedback.kind === 'wrong' ? 'err' : ''}`} role="status">
               {session.feedback.text}
             </p>

@@ -8,11 +8,15 @@ import { ProfileStore } from '../storage/profileStore';
 import { PuzzleStore } from '../storage/puzzleStore';
 import { BookStore } from '../storage/bookStore';
 import { GameDbStore } from '../storage/gameDbStore';
+import { SrsStore } from '../storage/srsStore';
 import { PuzzleDatabase } from '../puzzles/puzzleDatabase';
 import { GameDatabaseService } from '../databases/gameDatabaseService';
 import { createDatabaseRouter } from './databaseRoutes';
 import { createEngineInstallRouter } from './engineInstallRoutes';
+import { createSyzygyRouter } from './syzygyRoutes';
+import { createSrsRouter } from './srsRoutes';
 import { EngineInstallerService } from '../engines/engineInstaller';
+import { SyzygyInstallerService } from '../engines/syzygyInstaller';
 import { probeAndDetectLc0 } from '../engines/lc0Probe';
 import { proposeOpponent } from '../competition/matchmaker';
 import { createEnginePersonalityRepo, type PersonalityRepository } from '../personalities/personalityRepository';
@@ -85,6 +89,11 @@ export function createApiRouter(
     path.join(path.dirname(appPersonalitiesDir), 'engines'),
     bookStore,
   ),
+  srsStore: SrsStore = new SrsStore(path.join(path.dirname(appPersonalitiesDir), 'srs.json')),
+  syzygyInstaller: SyzygyInstallerService = new SyzygyInstallerService(
+    store,
+    path.join(path.dirname(appPersonalitiesDir), 'syzygy'),
+  ),
 ): Router {
   const r = express.Router();
   r.use(express.json({ limit: '300kb' }));
@@ -99,6 +108,7 @@ export function createApiRouter(
   r.get('/engines', (_req, res) => { res.json(store.list()); });
 
   r.use('/engines/install', createEngineInstallRouter(engineInstaller));
+  r.use('/engines/syzygy', createSyzygyRouter(syzygyInstaller));
 
   /** Détecte un binaire Stockfish sur le système et l'enregistre s'il n'est pas encore présent. */
   r.post('/engines/detect-stockfish', (_req, res) => {
@@ -443,6 +453,7 @@ export function createApiRouter(
   });
 
   r.use('/databases', createDatabaseRouter(gameDbService, gameDbStore));
+  r.use('/srs', createSrsRouter(srsStore));
 
   r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = err instanceof Error ? err.message : 'Erreur';

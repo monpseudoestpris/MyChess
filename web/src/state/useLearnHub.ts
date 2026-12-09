@@ -1,4 +1,4 @@
-import type { EngineConfig } from '@rcg/shared';
+import type { CompetitionMatchRecord, EngineConfig } from '@rcg/shared';
 import type { ArrowSpec, BoardMove, SquareHighlight } from '../components/board/boardTypes';
 import type { LearnTab } from '../components/learn/LearnSubNav';
 import type { OpeningIndex } from '../domain/openings';
@@ -9,6 +9,9 @@ import { usePositionJudge } from './usePositionJudge';
 import { useTacticsStrategy } from './useTacticsStrategy';
 import { useLearnArticles } from './useLearnArticles';
 import { useCoachMode } from './useCoachMode';
+import { useSrsTrainer } from './useSrsTrainer';
+import { useTabiyaSparring } from './useTabiyaSparring';
+import { useBlindCalculation } from './useBlindCalculation';
 
 export interface LearnBoardSnapshot {
   fen: string;
@@ -34,8 +37,12 @@ export function useLearnHub(
   ws: WsClient,
   engines: readonly EngineConfig[],
   openingIndex: OpeningIndex | null,
+  playerHistory: readonly CompetitionMatchRecord[] = [],
 ) {
   const coach = useCoachMode(active && tab === 'coach', engines, openingIndex);
+  const srs = useSrsTrainer(active && tab === 'srs', playerHistory);
+  const tabiyas = useTabiyaSparring(active && tab === 'tabiyas', engines);
+  const calculation = useBlindCalculation(active && tab === 'calculation', engines);
   const center = useCenterLab(active && tab === 'center');
   const mates = useMatingPatterns(active && tab === 'mates');
   const judge = usePositionJudge(active && tab === 'judge', ws, engines);
@@ -52,6 +59,48 @@ export function useLearnHub(
       bottomBannerTitle: coach.pvPreview.preview
         ? `Aperçu variante : ${coach.pvPreview.preview.title}`
         : `Vous (${coach.playerColor === 'w' ? 'Blancs' : 'Noirs'})${coach.waitingToContinue ? ' · en pause' : ''}`,
+    };
+  } else if (active && tab === 'srs') {
+    const c = srs.currentCard;
+    board = {
+      ...srs.board,
+      onMove: srs.actions.playDrillMove,
+      onFlip: srs.actions.toggleFlip,
+      topBannerTitle: !c
+        ? 'Révisions espacées (SRS)'
+        : srs.stage === 'fix'
+          ? `Flashcard SRS · Coup ${c.moveNumber} (${c.openingName ?? 'Partie'})`
+          : `Couleurs inversées · Punir votre gaffe ${c.mistakeSan}`,
+      bottomBannerTitle: !c
+        ? 'Sélectionnez ou importez des erreurs depuis le Bilan'
+        : srs.stage === 'fix'
+          ? `Vous (${c.playerColor === 'w' ? 'Blancs' : 'Noirs'}) — Corrigez ${c.mistakeSan}`
+          : `Vous (${c.playerColor === 'w' ? 'Noirs' : 'Blancs'}) — Réfutez ${c.mistakeSan}`,
+    };
+  } else if (active && tab === 'tabiyas') {
+    board = {
+      ...tabiyas.board,
+      onMove: tabiyas.actions.playHumanMove,
+      onFlip: tabiyas.actions.toggleFlip,
+      topBannerTitle:
+        tabiyas.subMode === 'tabiya'
+          ? `Tabiya [${tabiyas.activeTabiya.ecoCode}] · ${tabiyas.activeTabiya.name}${tabiyas.engineThinking ? ' · réfléchit…' : ''}`
+          : `Théorie humaine (${tabiyas.eloBand})${tabiyas.outOfTheoryMove !== null ? ` · Hors théorie (coup ${tabiyas.outOfTheoryMove})` : ' · En théorie'}`,
+      bottomBannerTitle: tabiyas.sideSwap
+        ? `Camp inversé (${tabiyas.playerColor === 'w' ? 'Blancs' : 'Noirs'}) · ${tabiyas.sideSwap.remainingMoves} coups restants`
+        : `Vous (${tabiyas.playerColor === 'w' ? 'Blancs' : 'Noirs'})`,
+    };
+  } else if (active && tab === 'calculation') {
+    board = {
+      ...calculation.board,
+      onMove: calculation.actions.handleBoardMove,
+      onFlip: calculation.actions.toggleFlip,
+      topBannerTitle: `Calcul sans bouger les pièces · ${calculation.activeTitle}`,
+      bottomBannerTitle: calculation.grade
+        ? `Verdict : Rigueur ${calculation.grade.overallScorePct} %`
+        : calculation.inputStage === 'candidates'
+          ? `1. Tracez 2–3 candidats (${calculation.playerColor === 'w' ? 'Blancs' : 'Noirs'})`
+          : `2. Variante figée (${calculation.imaginedPlies.length}/${calculation.targetPlies} demi-coups)`,
     };
   } else if (active && tab === 'center') {
     board = {
@@ -112,6 +161,9 @@ export function useLearnHub(
 
   return {
     coach,
+    srs,
+    tabiyas,
+    calculation,
     center,
     mates,
     judge,

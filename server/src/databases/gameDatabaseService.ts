@@ -1,6 +1,20 @@
-import type { GameDbInfo, GameFilter, GamePage, GameSummary, LoadedGame, PlayerIndexPage, PlayerIndexQuery } from '@rcg/shared';
+import type {
+  ExtractDatabaseEndgameRequest,
+  ExtractedDatabaseEndgame,
+  GameDbInfo,
+  GameFilter,
+  GamePage,
+  GameSummary,
+  HumanOpeningTreeRequest,
+  HumanOpeningTreeResponse,
+  LoadedGame,
+  PlayerIndexPage,
+  PlayerIndexQuery,
+} from '@rcg/shared';
 import { PathGuardError } from '../security/pathGuard';
 import { assertDatabaseFile, type GameDatabaseReader } from './databaseCommon';
+import { extractRandomEndgameFromDatabase } from './endgameExtractor';
+import { buildHumanOpeningTree } from './humanOpeningTree';
 import { PgnReader } from './pgnReader';
 import { Scid4Reader } from './scid4Reader';
 import { Scid5Reader } from './scid5Reader';
@@ -47,6 +61,16 @@ export class GameDatabaseService {
     if (!summary) return null;
     const game = this.reader.getGame(summary.index);
     return { summary, game };
+  }
+
+  buildOpeningTree(req: HumanOpeningTreeRequest): HumanOpeningTreeResponse {
+    if (!this.reader) throw new PathGuardError('Aucune base de parties ouverte');
+    return buildHumanOpeningTree(this.reader, req);
+  }
+
+  extractRandomEndgame(req: ExtractDatabaseEndgameRequest, rng?: () => number): ExtractedDatabaseEndgame | null {
+    if (!this.reader) throw new PathGuardError('Aucune base de parties ouverte');
+    return extractRandomEndgameFromDatabase(this.reader, req, rng);
   }
 
   close(): void {

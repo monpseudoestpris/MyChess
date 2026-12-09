@@ -1,0 +1,146 @@
+.strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.topRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 26px;
+}
+
+.signals {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.35;
+  border: 1px solid var(--border);
+  background: var(--well);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pillCalm {
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+
+.pillTense {
+  border-color: var(--border-accent);
+  background: var(--accent-tint);
+  color: var(--accent-hi);
+}
+
+.pillSharp {
+  border-color: rgba(232, 184, 90, 0.42);
+  background: var(--warn-tint);
+  color: var(--warn);
+}
+
+.pillCritical {
+  border-color: rgba(232, 184, 90, 0.55);
+  background: var(--warn-tint);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.pillOpportunity {
+  border-color: rgba(111, 209, 142, 0.48);
+  background: var(--ok-tint);
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.pillScan {
+  border-color: var(--border-accent);
+  background: var(--accent-tint);
+  color: var(--text);
+}
+
+.meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+
+.bar {
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--border-strong);
+}
+
+.bar1 {
+  height: 5px;
+}
+
+.bar2 {
+  height: 8px;
+}
+
+.bar3 {
+  height: 11px;
+}
+
+.barLitCalm {
+  background: var(--text-secondary);
+}
+
+.barLitTense {
+  background: var(--accent-hi);
+}
+
+.barLitSharp {
+  background: var(--warn);
+}
+
+.hintRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.4;
+  min-width: 0;
+}
+
+.hintText {
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.hintTitle {
+  color: var(--text);
+  font-weight: 600;
+  margin-right: 6px;
+}

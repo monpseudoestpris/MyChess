@@ -199,6 +199,9 @@ export class GameReviewer {
       const limitOpt = known.get('uci_limitstrength');
       if (limitOpt) proc.setOption(limitOpt.name, 'false');
 
+      const wdlOpt = known.get('uci_showwdl');
+      if (wdlOpt) proc.setOption(wdlOpt.name, 'true');
+
       const multipvOpt = known.get('multipv');
       if (multipvOpt) {
         const clamped = clampSpin(String(multipv), multipvOpt.min, multipvOpt.max);
@@ -305,17 +308,19 @@ export class GameReviewer {
       const onInfo = (info: UciInfoLine) => {
         const rank = info.multipv ?? 1;
         if (rank < 1 || rank > multipv || !info.score) return;
+        const prevExact = exactByRank.get(rank);
+        const wdl = info.wdl ?? prevExact?.wdl;
         const entry: PlyLineEval = {
           rank,
           score: info.score,
+          ...(wdl ? { wdl } : {}),
           pv: info.pv ?? [],
           ...(info.depth !== undefined ? { depth: info.depth } : {}),
         };
         if (!info.score.bound) {
           exactByRank.set(rank, entry);
         } else {
-          const prev = exactByRank.get(rank);
-          if (!prev || (entry.depth ?? 0) > (prev.depth ?? 0)) {
+          if (!prevExact || (entry.depth ?? 0) > (prevExact.depth ?? 0)) {
             fallbackByRank.set(rank, entry);
           }
         }
@@ -339,6 +344,7 @@ export class GameReviewer {
           turn,
           ...(validBest ? { bestMove: validBest } : {}),
           ...(top ? { score: top.score } : {}),
+          ...(top?.wdl ? { wdl: top.wdl } : {}),
           ...(top?.depth !== undefined ? { depth: top.depth } : {}),
           lines,
         });

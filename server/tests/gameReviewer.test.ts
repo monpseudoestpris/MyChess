@@ -69,6 +69,8 @@ describe('GameReviewer', () => {
     expect(plies.map((p) => p.plyEval.turn)).toEqual(['w', 'b', 'w', 'b', 'w']);
     expect(plies[0]?.plyEval.bestMove).toBe('e2e4');
     expect(plies[0]?.plyEval.score).toEqual({ kind: 'cp', value: 20 });
+    expect(plies[0]?.plyEval.wdl).toEqual([530, 420, 50]);
+    expect(plies[0]?.plyEval.lines[0]?.wdl).toEqual([530, 420, 50]);
 
     await reviewer.dispose();
   });

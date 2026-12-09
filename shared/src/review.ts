@@ -30,6 +30,7 @@ const CP_CLAMP = 1000;
 export interface PlyLineEval {
   rank: number;
   score: UciScore;
+  wdl?: [number, number, number];
   pv: string[];
   depth?: number;
 }
@@ -39,6 +40,7 @@ export interface PlyEval {
   turn: PieceColor;
   bestMove?: string;
   score?: UciScore;
+  wdl?: [number, number, number];
   depth?: number;
   lines: PlyLineEval[];
 }

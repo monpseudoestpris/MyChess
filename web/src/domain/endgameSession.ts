@@ -12,6 +12,7 @@ export interface EndgameBlunder {
   readonly bestUci?: string;
   readonly bestSan?: string;
   readonly reason: string;
+  readonly autoRewound?: boolean;
 }
 
 export interface EndgameCategoryRecord {
@@ -119,6 +120,7 @@ export interface EvalSnapshot {
   readonly score: UciScore;
   readonly turn: 'w' | 'b';
   readonly bestMove?: string;
+  readonly wdl?: readonly [number, number, number];
 }
 
 /** Détecte si le coup joué par le joueur lâche un mat forcé, un avantage gagnant ou une nulle tenue. */

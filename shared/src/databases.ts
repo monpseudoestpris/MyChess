@@ -53,6 +53,7 @@ export interface GameFilter {
   minYear?: number;
   maxYear?: number;
   minElo?: number;
+  maxElo?: number;
   minPlies?: number;
   /** Ne retenir que les parties se terminant par un échec et mat. */
   endsInMate?: boolean;
@@ -156,4 +157,75 @@ export const NAG_GLYPHS: Readonly<Record<number, string>> = {
 
 export function formatNag(nag: number): string {
   return NAG_GLYPHS[nag] ?? `$${nag}`;
+}
+
+export interface HumanOpeningMoveStat {
+  readonly uci: string;
+  readonly san?: string;
+  readonly games: number;
+  /** Part en % parmi tous les coups joués dans cette position (0..100). */
+  readonly sharePct: number;
+  /** Score moyen (Victoire + 0.5 * Nulle) du camp qui joue ce coup, en % (0..100). */
+  readonly scoreForMoverPct: number;
+  readonly whiteWins: number;
+  readonly draws: number;
+  readonly blackWins: number;
+}
+
+export interface HumanOpeningPositionNode {
+  /** FEN normalisé sur 4 champs (pièces, trait, roques, en-passant). */
+  readonly fenKey: string;
+  readonly fullFen: string;
+  readonly turn: 'w' | 'b';
+  readonly totalGames: number;
+  readonly moves: readonly HumanOpeningMoveStat[];
+}
+
+export interface HumanCriticalNode {
+  readonly fenKey: string;
+  readonly fullFen: string;
+  readonly turn: 'w' | 'b';
+  readonly ply: number;
+  /** Séquence d'accès UCI depuis la position initiale pour atteindre ce nœud. */
+  readonly sampleLineUci: readonly string[];
+  readonly totalGames: number;
+  readonly bestPopularMove: HumanOpeningMoveStat;
+  readonly trapSecondMove: HumanOpeningMoveStat;
+  /** Chute du taux de réussite (en points de %) si l'on joue le 2e coup populaire au lieu du 1er. */
+  readonly scoreDropPct: number;
+}
+
+export interface HumanOpeningTreeRequest {
+  readonly minElo?: number;
+  readonly maxElo?: number;
+  readonly eco?: string;
+  readonly maxGames?: number;
+  readonly maxPlies?: number;
+}
+
+export interface HumanOpeningTreeResponse {
+  readonly sampledGames: number;
+  readonly maxPlies: number;
+  readonly minElo?: number;
+  readonly maxElo?: number;
+  readonly eco?: string;
+  /** Dictionnaire indexé par `fenKey` (4 premiers champs du FEN). */
+  readonly positions: Record<string, HumanOpeningPositionNode>;
+  readonly criticalNodes: readonly HumanCriticalNode[];
+}
+
+export interface ExtractDatabaseEndgameRequest {
+  /** Nombre maximal de pièces sur l'échiquier (3..7, défaut 5 pour Syzygy exact 3-5 pièces). */
+  readonly maxPieces?: number;
+  readonly minElo?: number;
+}
+
+export interface ExtractedDatabaseEndgame {
+  readonly fen: string;
+  readonly turn: 'w' | 'b';
+  readonly pieceCount: number;
+  readonly materialTag: string;
+  readonly ply: number;
+  readonly moveNumber: number;
+  readonly summary: GameSummary;
 }

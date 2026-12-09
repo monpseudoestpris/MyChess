@@ -29,6 +29,7 @@ const HTTPS_ONLY_HOSTS = new Set([
   'release-assets.githubusercontent.com',
   'codeload.github.com',
   'storage.lczero.org',
+  'tablebase.lichess.ovh',
 ]);
 
 const HTTP_ALLOWED_HOST = 'www.pkoziol.cal24.pl';

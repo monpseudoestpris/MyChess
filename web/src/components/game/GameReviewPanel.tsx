@@ -48,6 +48,10 @@ interface Props {
   onStop: () => void;
   onGotoPly: (ply: number) => void;
   onOpenEngines: () => void;
+  srsCandidateCount?: number;
+  srsNotice?: string | null;
+  onImportToSrs?: () => void;
+  onOpenSrsHub?: () => void;
 }
 
 type NavCategory = 'errors' | 'missed' | 'dangers';
@@ -414,6 +418,42 @@ export function GameReviewPanel(p: Props) {
                 {renderSideSummary(p.whiteName, 'w', p.report.white)}
                 {renderSideSummary(p.blackName, 'b', p.report.black)}
               </div>
+
+              {p.status === 'done' && p.onImportToSrs && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border)',
+                    background: 'var(--well)',
+                  }}
+                >
+                  <span className="small muted">
+                    {p.srsNotice
+                      ? p.srsNotice
+                      : (p.srsCandidateCount ?? 0) > 0
+                        ? `${p.srsCandidateCount} erreur${(p.srsCandidateCount ?? 0) > 1 ? 's' : ''} convertible${(p.srsCandidateCount ?? 0) > 1 ? 's' : ''} en Flashcards SRS (J+1, J+3, J+7)`
+                        : 'Aucune erreur majeure à convertir en flashcard sur votre camp.'}
+                  </span>
+                  <div className="row" style={{ gap: 6 }}>
+                    {(p.srsCandidateCount ?? 0) > 0 && (
+                      <button type="button" className="primary small" onClick={p.onImportToSrs}>
+                        <Icon name="plus" size={13} /> Mémoriser ({p.srsCandidateCount})
+                      </button>
+                    )}
+                    {p.onOpenSrsHub && (
+                      <button type="button" className="small" onClick={p.onOpenSrsHub}>
+                        <Icon name="reset" size={13} /> Révisions SRS
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <EvalCurveChart report={p.report} currentPly={p.game.ply} onSelectPly={p.onGotoPly} />
 

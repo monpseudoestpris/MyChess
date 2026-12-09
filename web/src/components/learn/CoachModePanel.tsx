@@ -2,6 +2,7 @@ import type { EngineConfig, PieceColor } from '@rcg/shared';
 import type { GameState, GameStatus } from '../../domain/chessGame';
 import type { OpeningEntry } from '../../domain/openings';
 import type { CoachMoveFeedback, CoachVerdict } from '../../domain/learn/coachAnalysis';
+import type { CascadingHintLevel, CascadingHintOutput } from '../../domain/intuitionAssist';
 import type { CoachStrength } from '../../state/useCoachMode';
 import type { PvPreviewRequest, PvPreviewState } from '../../state/usePvPreview';
 import { PvLinePlayer } from '../game/PvLinePlayer';
@@ -38,6 +39,15 @@ interface Props {
   onSelectFeedbackPly: (ply: number) => void;
   onDismissError: () => void;
   onOpenEngines: () => void;
+  canRequestHint?: boolean;
+  hintLevel?: CascadingHintLevel;
+  hintOutput?: CascadingHintOutput;
+  hintLoading?: boolean;
+  onSetHintLevel?: (level: CascadingHintLevel) => void;
+  onClearHint?: () => void;
+  canSaveFeedbackToSrs?: boolean;
+  feedbackSavedToSrs?: boolean;
+  onSaveFeedbackToSrs?: () => void;
 }
 
 const STRENGTH_OPTIONS: ReadonlyArray<{ id: CoachStrength; label: string }> = [
@@ -176,6 +186,59 @@ export function CoachModePanel(p: Props) {
         </div>
       )}
 
+      {p.status.result === '*' &&
+        !p.waitingToContinue &&
+        !p.evaluating &&
+        !p.coachThinking &&
+        p.hasAnalystEngine &&
+        p.onSetHintLevel && (
+          <div className={styles.sectionBox}>
+            <div className={styles.headerRow}>
+              <strong className="small">Aide avant de jouer (sans spoiler)</strong>
+              {(p.hintLevel ?? 0) > 0 && p.onClearHint && (
+                <button type="button" className="link small" onClick={p.onClearHint}>
+                  Masquer
+                </button>
+              )}
+            </div>
+            <div className="seg" role="group" aria-label="Indices gradués du Coach" style={{ width: '100%' }}>
+              <button
+                type="button"
+                className={p.hintLevel === 1 ? 'on' : ''}
+                disabled={!p.canRequestHint}
+                onClick={() => p.onSetHintLevel!(p.hintLevel === 1 ? 0 : 1)}
+                style={{ flex: 1 }}
+              >
+                1 · Menace
+              </button>
+              <button
+                type="button"
+                className={p.hintLevel === 2 ? 'on' : ''}
+                disabled={!p.canRequestHint}
+                onClick={() => p.onSetHintLevel!(p.hintLevel === 2 ? 0 : 2)}
+                style={{ flex: 1 }}
+              >
+                2 · Pièce
+              </button>
+              <button
+                type="button"
+                className={p.hintLevel === 3 ? 'on' : ''}
+                disabled={!p.canRequestHint}
+                onClick={() => p.onSetHintLevel!(p.hintLevel === 3 ? 0 : 3)}
+                style={{ flex: 1 }}
+              >
+                3 · Coup
+              </button>
+            </div>
+            {(p.hintLevel ?? 0) > 0 && p.hintOutput && (
+              <p className="small muted" style={{ margin: 0 }}>
+                <strong style={{ color: 'var(--text)' }}>{p.hintOutput.title}</strong> —{' '}
+                {p.hintLoading ? 'Analyse moteur…' : p.hintOutput.detail}
+              </p>
+            )}
+          </div>
+        )}
+
       {p.waitingToContinue && (
         <div className={styles.actionBar}>
           <button type="button" className="primary small" onClick={p.onUndo}>
@@ -201,7 +264,21 @@ export function CoachModePanel(p: Props) {
             <strong className="mono">
               {fb.moveNumber}{fb.side === 'w' ? '.' : '…'} {fb.playedSan}{fb.nag}
             </strong>
-            <span className={badgeClassForVerdict(fb.verdict)}>{fb.verdictLabel}</span>
+            <div className="row" style={{ gap: 6 }}>
+              {p.canSaveFeedbackToSrs && p.onSaveFeedbackToSrs && (
+                <button
+                  type="button"
+                  className="btn-compact"
+                  disabled={p.feedbackSavedToSrs}
+                  onClick={p.onSaveFeedbackToSrs}
+                  title="Ajouter cette erreur à vos Flashcards de répétition espacée (SRS)"
+                >
+                  <Icon name={p.feedbackSavedToSrs ? 'check' : 'plus'} size={12} />
+                  {p.feedbackSavedToSrs ? 'En SRS' : 'Flashcard SRS'}
+                </button>
+              )}
+              <span className={badgeClassForVerdict(fb.verdict)}>{fb.verdictLabel}</span>
+            </div>
           </div>
 
           <p className={styles.prose}>{fb.summary}</p>

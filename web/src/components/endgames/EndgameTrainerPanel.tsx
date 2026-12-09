@@ -32,6 +32,9 @@ interface Props {
   defend: boolean;
   assistMode: EndgameAssistMode;
   blunderAlerts: boolean;
+  strictSurvival?: boolean;
+  dbMaxPieces?: 5 | 7;
+  hasSyzygyConfigured?: boolean;
   strength: EndgameStrength;
   engineId: string | null;
   progress: EndgameProgress;
@@ -53,6 +56,9 @@ interface Props {
   onChangeDefend: (v: boolean) => void;
   onChangeAssistMode: (m: EndgameAssistMode) => void;
   onChangeBlunderAlerts: (v: boolean) => void;
+  onChangeStrictSurvival?: (v: boolean) => void;
+  onChangeDbMaxPieces?: (n: 5 | 7) => void;
+  onDrawFromDatabase?: (maxPieces: 5 | 7) => void;
   onChangeStrength: (s: EndgameStrength) => void;
   onChangeEngine: (id: string) => void;
   onRequestHint: () => void;
@@ -122,7 +128,23 @@ export function EndgameTrainerPanel(p: Props) {
     <>
       <section className="panel">
         <div className="row between" style={{ marginBottom: 8 }}>
-          <h2 style={{ marginBottom: 0 }}>Finales</h2>
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <h2 style={{ marginBottom: 0 }}>Finales</h2>
+            {p.hasSyzygyConfigured ? (
+              <span className="chip small mono" title="Tablebases Syzygy branchées sur Stockfish">
+                Syzygy actif
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="small"
+                onClick={p.onOpenEngines}
+                title="Installer ou lier les tablebases Syzygy 3–5 pièces dans Moteurs"
+              >
+                Syzygy 3–5p…
+              </button>
+            )}
+          </div>
           <button
             type="button"
             className="primary small"
@@ -133,6 +155,31 @@ export function EndgameTrainerPanel(p: Props) {
             {p.generating ? 'Tirage…' : 'Nouvelle position'}
           </button>
         </div>
+
+        {p.onDrawFromDatabase && (
+          <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+            <button
+              type="button"
+              className="small"
+              disabled={p.generating}
+              onClick={() => p.onDrawFromDatabase!(p.dbMaxPieces ?? 5)}
+              title="Extraire une finale réelle issue de la base .si5/.si4/.pgn ouverte"
+            >
+              <Icon name="database" size={13} /> Tirer une finale réelle (.si5)
+            </button>
+            {p.onChangeDbMaxPieces && (
+              <select
+                className="small"
+                aria-label="Nombre maximal de pièces pour le tirage .si5"
+                value={String(p.dbMaxPieces ?? 5)}
+                onChange={(e) => p.onChangeDbMaxPieces!(Number(e.target.value) === 7 ? 7 : 5)}
+              >
+                <option value="5">3–5 pièces (Syzygy exact)</option>
+                <option value="7">5–7 pièces (Pratique)</option>
+              </select>
+            )}
+          </div>
+        )}
 
         <div className="puzzle-stats">
           <div>
@@ -322,14 +369,26 @@ export function EndgameTrainerPanel(p: Props) {
           )}
 
           {p.engines.length > 0 && (
-            <label className={styles.inlineCheck}>
-              <input
-                type="checkbox"
-                checked={p.blunderAlerts}
-                onChange={(e) => p.onChangeBlunderAlerts(e.target.checked)}
-              />
-              <span>Alerte si un coup lâche le gain ou la nulle</span>
-            </label>
+            <>
+              <label className={styles.inlineCheck}>
+                <input
+                  type="checkbox"
+                  checked={p.blunderAlerts}
+                  onChange={(e) => p.onChangeBlunderAlerts(e.target.checked)}
+                />
+                <span>Alerte si un coup lâche le gain ou la nulle</span>
+              </label>
+              {p.onChangeStrictSurvival && (
+                <label className={styles.inlineCheck}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(p.strictSurvival)}
+                    onChange={(e) => p.onChangeStrictSurvival!(e.target.checked)}
+                  />
+                  <span>Mode survie Syzygy / WDL (retour immédiat au coup fautif)</span>
+                </label>
+              )}
+            </>
           )}
         </div>
       </section>
@@ -344,7 +403,13 @@ export function EndgameTrainerPanel(p: Props) {
           <div className={styles.metricsRow}>
             <span>Coups joués : <strong className="mono">{s.playerMoves}</strong></span>
             <span>Règle 50 coups : <strong className="mono">{fullMoves50} / 50</strong></span>
-            <span>{s.source === 'classic' ? 'Classique' : 'Aléatoire'}</span>
+            <span>
+              {s.source === 'database'
+                ? 'Base .si5'
+                : s.source === 'classic'
+                  ? 'Classique'
+                  : 'Aléatoire'}
+            </span>
           </div>
 
           {catRecord && (
@@ -357,12 +422,23 @@ export function EndgameTrainerPanel(p: Props) {
           {p.blunder && !isFinished && (
             <div className={styles.blunderBox} role="status">
               <div className="row between">
-                <strong>Attention : {p.blunder.playedSan}</strong>
-                <button type="button" className="small" onClick={p.onUndo}>
-                  <Icon name="undo" size={13} />Annuler et réessayer
-                </button>
+                <strong>
+                  {p.blunder.autoRewound
+                    ? `Coup fautif annulé (${p.blunder.playedSan})`
+                    : `Attention : ${p.blunder.playedSan}`}
+                </strong>
+                {!p.blunder.autoRewound && (
+                  <button type="button" className="small" onClick={p.onUndo}>
+                    <Icon name="undo" size={13} />Annuler et réessayer
+                  </button>
+                )}
               </div>
-              <span className="small">{p.blunder.reason}</span>
+              <span className="small">
+                {p.blunder.reason}
+                {p.blunder.autoRewound
+                  ? ' — position réinitialisée au coup fautif : trouvez la suite qui maintient le verdict théorique.'
+                  : ''}
+              </span>
               {p.assistMode !== 'none' && p.blunder.bestSan && (
                 <span className="small muted">Meilleur coup : <strong className="mono">{p.blunder.bestSan}</strong></span>
               )}

@@ -1,9 +1,10 @@
 import type {
   ClientMessage, CompetitionMatchRecord, CompetitionOpponent, EloUpdateResult,
-  EngineConfig, EngineInstallJob, EngineInstallerSnapshot, GameDatabaseStatusResponse, GameFilter, GamePage, GameSummary, InstallableEngineId, Lc0ProbeResult, LichessPuzzle, LoadedGame,
+  EngineConfig, EngineInstallJob, EngineInstallerSnapshot, ExtractDatabaseEndgameRequest, ExtractedDatabaseEndgame, GameDatabaseStatusResponse, GameFilter, GamePage, GameSummary, HumanOpeningTreeRequest, HumanOpeningTreeResponse, InstallableEngineId, Lc0ProbeResult, LichessPuzzle, LoadedGame,
   OfficialPersonalityMeta, OpeningBooksConfig, PersonalityCatalogItem, PersonalityFileInfo, PlayerIndexPage, PlayerIndexQuery, PlayerProfile,
   PuzzleFilter, PuzzleProgress, PuzzleResultInput, PuzzleResultResponse, PuzzleStatusResponse,
-  ServerMessage, StartEngineInstallRequest, UciIdentity, UciOption,
+  ServerMessage, SrsCard, SrsCardInput, SrsReviewGrade, SrsStatusResponse, StartEngineInstallRequest, StartSyzygyInstallRequest, SyzygyStatusSnapshot, UciIdentity, UciOption,
+  GameWeaknessSampleInput,
 } from '@rcg/shared';
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -41,6 +42,13 @@ export const api = {
   startEngineInstall: (body: StartEngineInstallRequest) => req<EngineInstallJob>('POST', '/engines/install', body),
   cancelEngineInstall: (engineId: InstallableEngineId) =>
     req<{ cancelled: boolean }>('POST', `/engines/install/${engineId}/cancel`, {}),
+  getSyzygyStatus: () => req<SyzygyStatusSnapshot>('GET', '/engines/syzygy/status'),
+  startSyzygyInstall: (body: StartSyzygyInstallRequest) =>
+    req<SyzygyStatusSnapshot>('POST', '/engines/syzygy/install', body),
+  cancelSyzygyInstall: () =>
+    req<{ cancelled: boolean; status: SyzygyStatusSnapshot }>('POST', '/engines/syzygy/cancel', {}),
+  configureSyzygyDir: (targetDir: string) =>
+    req<SyzygyStatusSnapshot>('POST', '/engines/syzygy/configure', { targetDir }),
   catalog: (dialect: string) => req<PersonalityCatalogItem[]>('GET', `/catalog/${dialect}`),
   listOfficialPersonalities: (dialect?: 'rodent4' | 'rodent5' | 'lc0') =>
     req<OfficialPersonalityMeta[]>('GET', `/personalities/official${dialect ? `?dialect=${dialect}` : ''}`),
@@ -93,6 +101,7 @@ export const api = {
     if (filter.minYear !== undefined) qs.set('minYear', String(filter.minYear));
     if (filter.maxYear !== undefined) qs.set('maxYear', String(filter.maxYear));
     if (filter.minElo !== undefined) qs.set('minElo', String(filter.minElo));
+    if (filter.maxElo !== undefined) qs.set('maxElo', String(filter.maxElo));
     if (filter.minPlies !== undefined) qs.set('minPlies', String(filter.minPlies));
     if (filter.endsInMate) qs.set('endsInMate', 'true');
     if (filter.page !== undefined) qs.set('page', String(filter.page));
@@ -112,6 +121,19 @@ export const api = {
   },
   pickRandomDatabaseGame: (filter: GameFilter) =>
     req<{ summary: GameSummary; game: LoadedGame }>('POST', '/databases/random', filter),
+  buildDatabaseOpeningTree: (body: HumanOpeningTreeRequest) =>
+    req<HumanOpeningTreeResponse>('POST', '/databases/opening-tree', body),
+  extractRandomDatabaseEndgame: (body: ExtractDatabaseEndgameRequest = {}) =>
+    req<ExtractedDatabaseEndgame>('POST', '/databases/random-endgame', body),
+  getSrsStatus: () => req<SrsStatusResponse>('GET', '/srs/status'),
+  addSrsCards: (cards: readonly SrsCardInput[]) =>
+    req<{ addedCount: number; skippedCount: number; status: SrsStatusResponse }>('POST', '/srs/cards', { cards }),
+  reviewSrsCard: (cardId: string, grade: SrsReviewGrade) =>
+    req<{ card: SrsCard; status: SrsStatusResponse }>('POST', '/srs/review', { cardId, grade }),
+  deleteSrsCard: (cardId: string) =>
+    req<SrsStatusResponse>('DELETE', `/srs/cards/${encodeURIComponent(cardId)}`),
+  recordSrsWeaknessSample: (sample: GameWeaknessSampleInput) =>
+    req<SrsStatusResponse>('POST', '/srs/weakness-sample', { sample }),
 };
 
 type Listener = (m: ServerMessage) => void;

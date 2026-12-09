@@ -31,7 +31,7 @@ export interface PvPreviewState {
   autoPlaying: boolean;
 }
 
-const AUTO_PLAY_MS = 750;
+const AUTO_PLAY_MS = 1500;
 
 function fenTurn(fen: string): PieceColor {
   return fen.split(' ')[1] === 'b' ? 'b' : 'w';

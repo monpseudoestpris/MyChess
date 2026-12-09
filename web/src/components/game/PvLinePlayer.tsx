@@ -45,6 +45,14 @@ export function PvLinePlayer(p: Props) {
     }
   };
 
+  const handleStepDelta = (delta: -1 | 1) => {
+    if (!isActive) {
+      handleStepClick(delta > 0 ? 1 : 0);
+      return;
+    }
+    p.onGotoStep(Math.max(0, Math.min(steps.length, activeStep + delta)));
+  };
+
   const handlePlayLine = () => {
     if (isActive) {
       p.onToggleAutoPlay();
@@ -70,17 +78,60 @@ export function PvLinePlayer(p: Props) {
             <span className={`${styles.score} ${styles[`score_${p.kind}`] ?? ''}`}>{p.scoreLabel}</span>
           )}
           {p.depth !== undefined && <span className={styles.depth}>p{p.depth}</span>}
-          <span className={styles.count}>{steps.length} {steps.length > 1 ? 'coups' : 'coup'}</span>
+          <span className={styles.count}>
+            {isActive ? `${activeStep}/${steps.length}` : `${steps.length} ${steps.length > 1 ? 'coups' : 'coup'}`}
+          </span>
         </div>
-        <div className={styles.actions}>
+        <div className={styles.actions} role="group" aria-label={`Contrôles pas à pas ${p.title}`}>
+          <button
+            type="button"
+            className="btn-compact"
+            disabled={!isActive || activeStep <= 0}
+            onClick={() => handleStepClick(0)}
+            title="Position de départ de la variante (Début)"
+            aria-label="Début de la variante"
+          >
+            <Icon name="first" size={12} />
+          </button>
+          <button
+            type="button"
+            className="btn-compact"
+            disabled={!isActive || activeStep <= 0}
+            onClick={() => handleStepDelta(-1)}
+            title="Coup précédent (Flèche gauche)"
+            aria-label="Coup précédent"
+          >
+            <Icon name="prev" size={12} />
+          </button>
+          <button
+            type="button"
+            className="btn-compact"
+            disabled={isActive && activeStep >= steps.length}
+            onClick={() => handleStepDelta(1)}
+            title={isActive ? 'Coup suivant (Flèche droite)' : 'Parcourir la variante pas à pas'}
+            aria-label="Coup suivant"
+          >
+            <Icon name="next" size={12} />
+            {!isActive && 'Pas à pas'}
+          </button>
+          <button
+            type="button"
+            className="btn-compact"
+            disabled={isActive && activeStep >= steps.length}
+            onClick={() => handleStepClick(steps.length)}
+            title="Aller à la fin de la variante (Fin)"
+            aria-label="Fin de la variante"
+          >
+            <Icon name="last" size={12} />
+          </button>
           <button
             type="button"
             className="btn-compact"
             onClick={handlePlayLine}
-            title={isPlaying ? 'Mettre en pause la variante' : 'Jouer toute la variante sur l’échiquier'}
+            title={isPlaying ? 'Mettre en pause la lecture auto' : 'Lecture automatique lente (1,5 s / coup)'}
+            aria-label={isPlaying ? 'Pause' : 'Lecture auto'}
           >
             <Icon name={isPlaying ? 'pause' : 'play'} size={12} />
-            {isPlaying ? 'Pause' : 'Voir au bout'}
           </button>
           {isActive && (
             <button
@@ -88,6 +139,7 @@ export function PvLinePlayer(p: Props) {
               className="btn-compact"
               onClick={p.onClosePreview}
               title="Revenir à la position de la partie (Échap)"
+              aria-label="Fermer l’aperçu"
             >
               <Icon name="close" size={12} />
             </button>

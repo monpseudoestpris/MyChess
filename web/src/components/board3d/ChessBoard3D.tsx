@@ -42,7 +42,9 @@ export function ChessBoard3D(props: Props) {
   useEffect(() => { sceneRef.current?.setPieceStyle(getPieceStyle(props.pieceStyleId)); }, [props.pieceStyleId]);
   useEffect(() => { void sceneRef.current?.setPieceModel(props.pieceModelId ?? DEFAULT_PIECE_MODEL_ID); }, [props.pieceModelId]);
   useEffect(() => { sceneRef.current?.setPosition(props.fen, props.lastMove); }, [props.fen, props.lastMove]);
-  useEffect(() => { sceneRef.current?.setHighlights(props.checkSquare, props.arrows); }, [props.checkSquare, props.arrows]);
+  useEffect(() => {
+    sceneRef.current?.setHighlights(props.checkSquare, props.arrows, props.squareHighlights);
+  }, [props.checkSquare, props.arrows, props.squareHighlights]);
   useEffect(() => { sceneRef.current?.setCameraPreset(props.orientation === 'w' ? 'white' : 'black'); }, [props.orientation]);
 
   return (

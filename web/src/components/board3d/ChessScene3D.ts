@@ -11,7 +11,7 @@ import { createAcropolisBoard3D } from '../../themes/acropolisBoard3d';
 import { createMedievalBoard3D } from '../../themes/medievalBoard3d';
 import { createLotrBoard3D } from '../../themes/lotrBoard3d';
 import { createStudyDeskBoard3D } from '../../themes/studyDeskBoard3d';
-import { arrowSpecColor, parseFenPieces, type ArrowSpec, type BoardMove } from '../board/boardTypes';
+import { arrowSpecColor, parseFenPieces, type ArrowSpec, type BoardMove, type SquareHighlight } from '../board/boardTypes';
 import {
   createDragOrigin,
   hasExceededDragThreshold,
@@ -85,6 +85,7 @@ export class ChessScene3D {
   private lastMove: { from: string; to: string } | null = null;
   private checkSquare: string | null = null;
   private arrows: ArrowSpec[] = [];
+  private squareHighlights: readonly SquareHighlight[] = [];
   private raycaster = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private dragging: Drag3D | null = null;
@@ -430,9 +431,10 @@ export class ChessScene3D {
     this.drawOverlay();
   }
 
-  setHighlights(check: string | null, arrows: ArrowSpec[]): void {
+  setHighlights(check: string | null, arrows: ArrowSpec[], squareHighlights?: readonly SquareHighlight[]): void {
     this.checkSquare = check;
     this.arrows = arrows;
+    this.squareHighlights = squareHighlights ?? [];
     this.drawOverlay();
   }
 
@@ -448,6 +450,20 @@ export class ChessScene3D {
       this.overlayGroup.add(m);
     };
     if (this.lastMove) { flat(this.lastMove.from, 0xffd60a, 0.35); flat(this.lastMove.to, 0xffd60a, 0.45); }
+    for (const h of this.squareHighlights) {
+      let hex = 0xe5c481;
+      try { hex = new THREE.Color(h.color).getHex(); } catch { /* fallback or */ }
+      flat(h.square, hex, h.opacity ?? 0.36);
+      if (h.badge) {
+        const badgeSprite = this.createArrowLabelSprite(h.badge, h.color.startsWith('#') ? h.color : '#e5c481');
+        if (badgeSprite) {
+          const p = this.squarePos(h.square, 0.12);
+          badgeSprite.position.set(p.x + 0.28, p.y, p.z - 0.28);
+          badgeSprite.scale.set(0.46, 0.2, 1);
+          this.overlayGroup.add(badgeSprite);
+        }
+      }
+    }
     if (this.checkSquare) flat(this.checkSquare, 0xdc2626, 0.6);
     if (this.selected) {
       flat(this.selected, 0xffd60a, 0.5);

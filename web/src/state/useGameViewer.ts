@@ -1,6 +1,7 @@
+import { Chess } from 'chess.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { GameDbInfo, GameFilter, GamePage, RecentDatabase } from '@rcg/shared';
-import { api } from '../services/apiClient';
+import type { EngineConfig, GameDbInfo, GameFilter, GamePage, PlyEval, RecentDatabase, ServerMessage } from '@rcg/shared';
+import { WsClient, api } from '../services/apiClient';
 import {
   buildGameTree,
   getEndOfLineNodeId,
@@ -11,8 +12,10 @@ import {
 } from '../domain/gameTree';
 import {
   EMPTY_GUESS_STATS,
+  acceptEngineAlternativeMove,
   createGuessGameSession,
   createGuessSingleSession,
+  evaluateGuessAlternativeFromPlies,
   getGuessBoardView,
   requestGuessHint,
   revealGuessMove,
@@ -24,7 +27,14 @@ import {
 
 const DEFAULT_PAGE_SIZE = 50;
 
-export function useGameViewer(active: boolean) {
+function pickAnalystEngineId(engines: readonly EngineConfig[]): string | null {
+  const sf = engines.find(
+    (e) => e.dialect === 'stockfish' || /stockfish/i.test(e.name) || /stockfish/i.test(e.binaryPath),
+  );
+  return sf?.id ?? engines[0]?.id ?? null;
+}
+
+export function useGameViewer(active: boolean, engines: readonly EngineConfig[] = []) {
   const [database, setDatabase] = useState<GameDbInfo>({ loaded: false, filePath: null, totalGames: 0 });
   const [recent, setRecent] = useState<RecentDatabase[]>([]);
   const [filter, setFilter] = useState<GameFilter>({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
@@ -42,6 +52,37 @@ export function useGameViewer(active: boolean) {
   const [guessSideChoice, setGuessSideChoice] = useState<GuessSideChoice>('winner');
   const [guessStartPly, setGuessStartPly] = useState(0);
   const [guessSession, setGuessSession] = useState<GuessSession | null>(null);
+  const [engineTolerance, setEngineTolerance] = useState(true);
+  const [verifyingGuess, setVerifyingGuess] = useState(false);
+  const [fetchedEngines, setFetchedEngines] = useState<readonly EngineConfig[]>([]);
+
+  useEffect(() => {
+    if (!active || engines.length > 0) return;
+    let cancelled = false;
+    api
+      .listEngines()
+      .then((list) => {
+        if (!cancelled) setFetchedEngines(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [active, engines.length]);
+
+  const effectiveEngines = engines.length > 0 ? engines : fetchedEngines;
+  const analystEngineId = useMemo(() => pickAnalystEngineId(effectiveEngines), [effectiveEngines]);
+  const wsRef = useRef<WsClient | null>(null);
+  const altSeqRef = useRef(0);
+  const pendingAltRef = useRef<{
+    reviewId: string;
+    tree: GameTree;
+    session: GuessSession;
+    move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' };
+    playedSan: string;
+    evalBefore: PlyEval | null;
+    evalAfter: PlyEval | null;
+  } | null>(null);
 
   const listReqId = useRef(0);
   const gameReqId = useRef(0);
@@ -242,12 +283,121 @@ export function useGameViewer(active: boolean) {
     }
   }, [tree, database.loaded, guessSideChoice, guessStartPly, guessSession, startRandomGuess]);
 
+  // Client WebSocket léger dédié à la tolérance Stockfish dans « Devine le coup »
+  useEffect(() => {
+    if (!active) return;
+    const ws = new WsClient();
+    wsRef.current = ws;
+    const unsub = ws.subscribe((msg: ServerMessage) => {
+      const pending = pendingAltRef.current;
+      if (!pending) return;
+      if (
+        (msg.type !== 'review.ply' && msg.type !== 'review.done' && msg.type !== 'review.error') ||
+        msg.reviewId !== pending.reviewId
+      ) {
+        return;
+      }
+      if (msg.type === 'review.ply') {
+        if (msg.plyEval.ply === 0) pending.evalBefore = msg.plyEval;
+        else if (msg.plyEval.ply === 1) pending.evalAfter = msg.plyEval;
+        return;
+      }
+      pendingAltRef.current = null;
+      setVerifyingGuess(false);
+      if (msg.type === 'review.done' && !msg.cancelled) {
+        const verdict = evaluateGuessAlternativeFromPlies({
+          playerColor: pending.session.playerColor,
+          evalBefore: pending.evalBefore,
+          evalAfter: pending.evalAfter,
+        });
+        if (verdict.accepted) {
+          const acceptedSession = acceptEngineAlternativeMove(
+            pending.tree,
+            pending.session,
+            pending.playedSan,
+            verdict.winLossPct,
+          );
+          setGuessSession(acceptedSession);
+          setCurrentNodeId(acceptedSession.currentNodeId);
+          return;
+        }
+        const rejected = submitGuessMove(pending.tree, pending.session, pending.move);
+        setGuessSession({
+          ...rejected,
+          feedback: {
+            kind: 'wrong',
+            text: `${pending.playedSan} concède −${verdict.winLossPct}% Win par rapport au meilleur choix — cherchez plus précis ou demandez un indice.`,
+          },
+        });
+        return;
+      }
+      const fallback = submitGuessMove(pending.tree, pending.session, pending.move);
+      setGuessSession(fallback);
+    });
+    ws.connect();
+    return () => {
+      unsub();
+      if (pendingAltRef.current) {
+        ws.send({ type: 'review.stop', reviewId: pendingAltRef.current.reviewId });
+        pendingAltRef.current = null;
+      }
+      setVerifyingGuess(false);
+      ws.close();
+      wsRef.current = null;
+    };
+  }, [active]);
+
   const playGuessMove = useCallback((move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => {
-    if (!tree || !guessSession) return;
-    const next = submitGuessMove(tree, guessSession, move);
-    setGuessSession(next);
-    setCurrentNodeId(next.currentNodeId);
-  }, [tree, guessSession]);
+    if (!tree || !guessSession || guessSession.status !== 'playing' || verifyingGuess) return;
+    const targetId = tree.mainline[guessSession.targetIndex];
+    const targetNode = targetId ? tree.nodes[targetId] : undefined;
+    const playedUci = `${move.from}${move.to}${move.promotion ?? ''}`;
+
+    if (targetNode?.uci === playedUci || !engineTolerance || !analystEngineId || !wsRef.current) {
+      const next = submitGuessMove(tree, guessSession, move);
+      setGuessSession(next);
+      setCurrentNodeId(next.currentNodeId);
+      return;
+    }
+
+    const curNode = tree.nodes[guessSession.currentNodeId] ?? tree.nodes.root;
+    if (!curNode) return;
+    let playedSan = playedUci;
+    try {
+      const chess = new Chess(curNode.fen);
+      const mv = chess.move({
+        from: move.from,
+        to: move.to,
+        ...(move.promotion ? { promotion: move.promotion } : {}),
+      });
+      if (!mv) return;
+      playedSan = mv.san;
+    } catch {
+      return;
+    }
+
+    const reviewId = `guess-alt-${++altSeqRef.current}`;
+    pendingAltRef.current = {
+      reviewId,
+      tree,
+      session: guessSession,
+      move,
+      playedSan,
+      evalBefore: null,
+      evalAfter: null,
+    };
+    setVerifyingGuess(true);
+    wsRef.current.send({
+      type: 'review.start',
+      reviewId,
+      engineId: analystEngineId,
+      startFen: curNode.fen,
+      moves: [playedUci],
+      preset: 'fast',
+      timePerPlyMs: 240,
+      multipv: 2,
+    });
+  }, [tree, guessSession, verifyingGuess, engineTolerance, analystEngineId]);
 
   const hintGuess = useCallback(() => {
     setGuessSession((cur) => (cur ? requestGuessHint(cur) : cur));
@@ -345,6 +495,10 @@ export function useGameViewer(active: boolean) {
     guessSession,
     guessBoard,
     guessMaxVisiblePly,
+    engineTolerance,
+    setEngineTolerance,
+    verifyingGuess,
+    hasToleranceEngine: Boolean(analystEngineId),
     actions: {
       openDatabase,
       applyFilter,

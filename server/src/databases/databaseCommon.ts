@@ -198,6 +198,7 @@ export function hasActiveFilter(filter: GameFilter): boolean {
     || filter.minYear !== undefined
     || filter.maxYear !== undefined
     || filter.minElo !== undefined
+    || filter.maxElo !== undefined
     || filter.minPlies !== undefined
     || Boolean(filter.endsInMate),
   );
@@ -208,8 +209,12 @@ export function matchesGameSummary(g: GameSummary, filter: GameFilter): boolean 
   if (filter.minYear !== undefined && (g.year === undefined || g.year < filter.minYear)) return false;
   if (filter.maxYear !== undefined && (g.year === undefined || g.year > filter.maxYear)) return false;
   if (filter.minElo !== undefined) {
-    const maxElo = Math.max(g.whiteElo ?? 0, g.blackElo ?? 0);
-    if (maxElo < filter.minElo) return false;
+    const highestElo = Math.max(g.whiteElo ?? 0, g.blackElo ?? 0);
+    if (highestElo < filter.minElo) return false;
+  }
+  if (filter.maxElo !== undefined) {
+    const highestElo = Math.max(g.whiteElo ?? 0, g.blackElo ?? 0);
+    if (highestElo === 0 || highestElo > filter.maxElo) return false;
   }
   if (filter.minPlies !== undefined && (g.plyCount ?? 0) < filter.minPlies) return false;
   if (filter.eco?.trim()) {

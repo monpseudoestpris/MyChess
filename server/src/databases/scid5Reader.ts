@@ -113,6 +113,7 @@ interface CompiledScidFilter {
   minYear?: number;
   maxYear?: number;
   minElo?: number;
+  maxElo?: number;
   minPlies?: number;
   endsInMate?: boolean;
 }
@@ -147,6 +148,7 @@ export function compileScidFilter(nb: ScidNamebase, filter: GameFilter): Compile
   if (filter.minYear !== undefined) out.minYear = filter.minYear;
   if (filter.maxYear !== undefined) out.maxYear = filter.maxYear;
   if (filter.minElo !== undefined) out.minElo = filter.minElo;
+  if (filter.maxElo !== undefined) out.maxElo = filter.maxElo;
   if (filter.minPlies !== undefined) out.minPlies = filter.minPlies;
   if (filter.endsInMate) {
     if (out.resultCode === 0 || out.resultCode === 3) return { impossible: true };
@@ -223,17 +225,19 @@ function matchesCompiledSi5(buf: Buffer, off: number, f: CompiledScidFilter): bo
     const eid = buf.readUInt32LE(off + 8) & 0x0fffffff;
     if (!f.eventMask[eid]) return false;
   }
-  if (f.minYear !== undefined || f.maxYear !== undefined || f.minElo !== undefined) {
+  if (f.minYear !== undefined || f.maxYear !== undefined || f.minElo !== undefined || f.maxElo !== undefined) {
     const w5 = buf.readUInt32LE(off + 20);
     if (f.minYear !== undefined || f.maxYear !== undefined) {
       const year = (w5 >>> 9) & 0x7ff;
       if (f.minYear !== undefined && year < f.minYear) return false;
       if (f.maxYear !== undefined && (year === 0 || year > f.maxYear)) return false;
     }
-    if (f.minElo !== undefined) {
+    if (f.minElo !== undefined || f.maxElo !== undefined) {
       const wElo = (w5 >>> 20) & 0xfff;
       const bElo = (buf.readUInt32LE(off + 24) >>> 20) & 0xfff;
-      if (Math.max(wElo, bElo) < f.minElo) return false;
+      const highest = Math.max(wElo, bElo);
+      if (f.minElo !== undefined && highest < f.minElo) return false;
+      if (f.maxElo !== undefined && (highest === 0 || highest > f.maxElo)) return false;
     }
   }
   if (f.minPlies !== undefined) {

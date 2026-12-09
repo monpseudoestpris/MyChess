@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EngineConfig, EngineRole, ServerMessage, UciScore } from '@rcg/shared';
-import { WsClient } from '../services/apiClient';
+import { WsClient, api } from '../services/apiClient';
 import {
   fenAt, gotoPly as gotoGamePly, isAtLive, legalTargets, needsPromotion, newGame, playUci, pvToSan,
   statusAt, turnAt, uciMoves, undo,
@@ -17,6 +17,12 @@ import {
   type MaterialSpec,
 } from '../domain/endgameCatalog';
 import { generateEndgameFen, matchesGoalScore } from '../domain/endgameGenerator';
+import {
+  buildDatabaseEndgamePreset,
+  detectStrictVerdictFlip,
+  inferDatabaseEndgameContract,
+  rewindGameBeforePly,
+} from '../domain/endgameDrill';
 import {
   checkDecisiveClaim,
   defaultEndgameProgress,
@@ -50,7 +56,7 @@ export interface EndgameSession {
   readonly startFen: string;
   readonly playerColor: 'w' | 'b';
   readonly goal: EndgameGoal;
-  readonly source: 'random' | 'classic';
+  readonly source: 'random' | 'classic' | 'database';
   readonly game: GameState;
   readonly outcome: EndgameOutcome;
   readonly usedHelp: boolean;
@@ -65,6 +71,7 @@ interface AdvisorJob {
   readonly fen: string;
   readonly turn: 'w' | 'b';
   score?: UciScore;
+  wdl?: [number, number, number];
   pv?: string[];
   /** Pour post-move : méta du coup joué afin de détecter une gaffe */
   readonly playedSan?: string;
@@ -81,6 +88,8 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
   const [defend, setDefend] = useState(false);
   const [assistMode, setAssistMode] = useState<EndgameAssistMode>('on-demand');
   const [blunderAlerts, setBlunderAlerts] = useState(true);
+  const [strictSurvival, setStrictSurvival] = useState(false);
+  const [dbMaxPieces, setDbMaxPieces] = useState<5 | 7>(5);
   const [strength, setStrength] = useState<EndgameStrength>('max');
   const [engineId, setEngineId] = useState<string | null>(null);
   const [progress, setProgress] = useState<EndgameProgress>(() => loadEndgameProgress());
@@ -126,6 +135,8 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
   readyRef.current = readyRoles;
   const blunderAlertsRef = useRef(blunderAlerts);
   blunderAlertsRef.current = blunderAlerts;
+  const strictSurvivalRef = useRef(strictSurvival);
+  strictSurvivalRef.current = strictSurvival;
   const assistModeRef = useRef(assistMode);
   assistModeRef.current = assistMode;
 
@@ -209,6 +220,7 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
         case 'engine.info':
           if (m.role === 'advisor' && advisorJobRef.current && (m.info.multipv ?? 1) === 1) {
             if (m.info.score) advisorJobRef.current.score = m.info.score;
+            if (m.info.wdl) advisorJobRef.current.wdl = m.info.wdl;
             if (m.info.pv) advisorJobRef.current.pv = m.info.pv;
           }
           break;
@@ -237,7 +249,12 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
             if (job) {
               const best = m.move && m.move !== '0000' ? m.move : undefined;
               const snap: EvalSnapshot | null = job.score
-                ? { score: job.score, turn: job.turn, ...(best ? { bestMove: best } : {}) }
+                ? {
+                    score: job.score,
+                    turn: job.turn,
+                    ...(best ? { bestMove: best } : {}),
+                    ...(job.wdl ? { wdl: job.wdl } : {}),
+                  }
                 : null;
               if (job.kind === 'verify') {
                 job.resolveVerify?.(snap);
@@ -261,20 +278,54 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
                     setHintVisible(true);
                   }
                 }
-                if (job.kind === 'post-move' && blunderAlertsRef.current && job.fenBefore && job.playedSan && job.playedPly !== undefined) {
+                if (
+                  job.kind === 'post-move' &&
+                  (blunderAlertsRef.current || strictSurvivalRef.current) &&
+                  job.fenBefore &&
+                  job.playedSan &&
+                  job.playedPly !== undefined
+                ) {
                   const cur = sessionRef.current;
                   if (cur) {
                     const before = preMoveEvalRef.current.get(job.fenBefore) ?? null;
-                    const found = detectEndgameBlunder(
-                      before,
-                      snap,
-                      cur.playerColor,
-                      cur.goal,
-                      job.playedSan,
-                      job.playedPly,
-                      job.fenBefore,
-                    );
-                    if (found) setBlunder(found);
+                    const found =
+                      detectStrictVerdictFlip(
+                        before,
+                        snap,
+                        cur.playerColor,
+                        cur.goal,
+                        job.playedSan,
+                        job.playedPly,
+                        job.fenBefore,
+                      ) ??
+                      detectEndgameBlunder(
+                        before,
+                        snap,
+                        cur.playerColor,
+                        cur.goal,
+                        job.playedSan,
+                        job.playedPly,
+                        job.fenBefore,
+                      );
+                    if (found) {
+                      if (strictSurvivalRef.current) {
+                        if (opponentThinkingRef.current && wsRef.current) {
+                          wsRef.current.send({ type: 'engine.halt', role: 'black' });
+                          opponentThinkingRef.current = false;
+                          setOpponentThinking(false);
+                        }
+                        const rewound = rewindGameBeforePly(cur.game, job.playedPly);
+                        setSession({
+                          ...cur,
+                          game: rewound,
+                          outcome: 'in-progress',
+                          playerMoves: Math.max(0, cur.playerMoves - 1),
+                        });
+                        setBlunder({ ...found, autoRewound: true });
+                      } else if (blunderAlertsRef.current) {
+                        setBlunder(found);
+                      }
+                    }
                   }
                 }
               }
@@ -302,7 +353,7 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
     if (!active || !ws || !engineId) return;
     if (startedAdvIdRef.current !== engineId) {
       startedAdvIdRef.current = engineId;
-      ws.send({ type: 'engine.start', role: 'advisor', engineId, options: {} });
+      ws.send({ type: 'engine.start', role: 'advisor', engineId, options: { UCI_ShowWDL: 'true' } });
     }
     const oppKey = `${engineId}:${strength}`;
     if (startedOppKeyRef.current !== oppKey) {
@@ -424,7 +475,7 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
     if (session.outcome !== 'in-progress' || !isAtLive(session.game)) return;
     const turn = turnAt(session.game);
     if (turn !== session.playerColor) return;
-    if (assistMode !== 'guided' && !blunderAlerts) return;
+    if (assistMode !== 'guided' && !blunderAlerts && !strictSurvival) return;
     if (preMoveEvalRef.current.has(currentFen)) {
       if (assistMode === 'guided' && hint?.fen === currentFen) setHintVisible(true);
       return;
@@ -435,7 +486,7 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
       fen: currentFen,
       turn,
     });
-  }, [active, session, currentFen, engineId, readyRoles, assistMode, blunderAlerts, hint?.fen, enqueueAdvisorJob]);
+  }, [active, session, currentFen, engineId, readyRoles, assistMode, blunderAlerts, strictSurvival, hint?.fen, enqueueAdvisorJob]);
 
   // Enregistrement de la progression une fois par exercice terminé
   useEffect(() => {
@@ -597,6 +648,72 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
     }
   }, []);
 
+  const drawFromDatabase = useCallback(
+    async (maxPieces: 5 | 7 = dbMaxPieces) => {
+      const sid = ++sessionSeqRef.current;
+      setGenerating(true);
+      setError(null);
+      setBlunder(null);
+      setHint(null);
+      setHintVisible(false);
+      setLastEval(null);
+      preMoveEvalRef.current.clear();
+      advisorQueueRef.current = [];
+      if (opponentThinkingRef.current && wsRef.current) {
+        wsRef.current.send({ type: 'engine.halt', role: 'black' });
+        opponentThinkingRef.current = false;
+        setOpponentThinking(false);
+      }
+
+      try {
+        const extracted = await api.extractRandomDatabaseEndgame({ maxPieces });
+        if (sessionSeqRef.current !== sid) return;
+        let snap: EvalSnapshot | null = null;
+        if (engineId && readyRef.current.has('advisor')) {
+          snap = await evaluateFenOnce(extracted.fen, sid);
+          if (sessionSeqRef.current !== sid) return;
+          if (snap) {
+            preMoveEvalRef.current.set(extracted.fen, snap);
+            setLastEval(snap);
+          }
+        }
+        const contract = inferDatabaseEndgameContract(extracted.turn, snap);
+        const dbPreset = buildDatabaseEndgamePreset(extracted, contract.verdictLabel);
+        setStrictSurvival(true);
+        strictSurvivalRef.current = true;
+        setSession({
+          id: sid,
+          preset: dbPreset,
+          startFen: extracted.fen,
+          playerColor: contract.playerColor,
+          goal: contract.goal,
+          source: 'database',
+          game: newGame(extracted.fen),
+          outcome: 'in-progress',
+          usedHelp: assistModeRef.current === 'guided',
+          playerMoves: 0,
+        });
+      } catch (e) {
+        if (sessionSeqRef.current === sid) {
+          setError(
+            e instanceof Error
+              ? e.message
+              : 'Ouvrez d’abord une base (.si5/.si4/.pgn) dans l’onglet Bases.',
+          );
+        }
+      } finally {
+        if (sessionSeqRef.current === sid) setGenerating(false);
+      }
+    },
+    [dbMaxPieces, engineId, evaluateFenOnce],
+  );
+
+  const hasSyzygyConfigured = useMemo(() => {
+    const activeEng = engines.find((e) => e.id === engineId);
+    if (activeEng?.options?.SyzygyPath?.trim()) return true;
+    return engines.some((e) => Boolean(e.options?.SyzygyPath?.trim()));
+  }, [engines, engineId]);
+
   const resetProgress = useCallback(() => {
     const empty = defaultEndgameProgress();
     saveEndgameProgress(empty);
@@ -660,6 +777,9 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
     defend,
     assistMode,
     blunderAlerts,
+    strictSurvival,
+    dbMaxPieces,
+    hasSyzygyConfigured,
     strength,
     engineId,
     progress,
@@ -682,6 +802,9 @@ export function useEndgameTrainer(active: boolean, engines: readonly EngineConfi
       changeDefend,
       changeAssistMode,
       setBlunderAlerts,
+      setStrictSurvival,
+      setDbMaxPieces,
+      drawFromDatabase,
       setStrength,
       setEngineId,
       playMove,

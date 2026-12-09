@@ -32,6 +32,7 @@ function parseFilter(raw: Record<string, unknown>): GameFilter {
   const minYear = optInt(raw.minYear);
   const maxYear = optInt(raw.maxYear);
   const minElo = optInt(raw.minElo);
+  const maxElo = optInt(raw.maxElo);
   const minPlies = optInt(raw.minPlies);
   const endsInMate = optBool(raw.endsInMate);
   const page = optInt(raw.page);
@@ -46,6 +47,7 @@ function parseFilter(raw: Record<string, unknown>): GameFilter {
     ...(minYear !== undefined ? { minYear } : {}),
     ...(maxYear !== undefined ? { maxYear } : {}),
     ...(minElo !== undefined ? { minElo } : {}),
+    ...(maxElo !== undefined ? { maxElo } : {}),
     ...(minPlies !== undefined ? { minPlies } : {}),
     ...(endsInMate ? { endsInMate } : {}),
     ...(page !== undefined ? { page } : {}),
@@ -126,6 +128,43 @@ export function createDatabaseRouter(service: GameDatabaseService, dbStore: Game
       return;
     }
     res.json(picked);
+  });
+
+  r.post('/opening-tree', (req, res) => {
+    ensureLoaded();
+    const raw = (req.body ?? {}) as Record<string, unknown>;
+    const minElo = optInt(raw.minElo);
+    const maxElo = optInt(raw.maxElo);
+    const eco = optString(raw.eco);
+    const maxGames = optInt(raw.maxGames);
+    const maxPlies = optInt(raw.maxPlies);
+    res.json(
+      service.buildOpeningTree({
+        ...(minElo !== undefined ? { minElo } : {}),
+        ...(maxElo !== undefined ? { maxElo } : {}),
+        ...(eco ? { eco } : {}),
+        ...(maxGames !== undefined ? { maxGames } : {}),
+        ...(maxPlies !== undefined ? { maxPlies } : {}),
+      }),
+    );
+  });
+
+  r.post('/random-endgame', (req, res) => {
+    ensureLoaded();
+    const raw = (req.body ?? {}) as Record<string, unknown>;
+    const maxPieces = optInt(raw.maxPieces);
+    const minElo = optInt(raw.minElo);
+    const extracted = service.extractRandomEndgame({
+      ...(maxPieces !== undefined ? { maxPieces } : {}),
+      ...(minElo !== undefined ? { minElo } : {}),
+    });
+    if (!extracted) {
+      res.status(404).json({
+        error: `Aucune finale à ≤ ${maxPieces ?? 5} pièces trouvée dans l’échantillon de la base ouverte`,
+      });
+      return;
+    }
+    res.json(extracted);
   });
 
   return r;

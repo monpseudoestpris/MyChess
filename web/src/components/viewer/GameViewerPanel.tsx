@@ -68,6 +68,7 @@ export function GameViewerPanel({
   const [minYear, setMinYear] = useState(filter.minYear ? String(filter.minYear) : '');
   const [maxYear, setMaxYear] = useState(filter.maxYear ? String(filter.maxYear) : '');
   const [minElo, setMinElo] = useState(filter.minElo ? String(filter.minElo) : '');
+  const [maxElo, setMaxElo] = useState(filter.maxElo ? String(filter.maxElo) : '');
   const [endsInMate, setEndsInMate] = useState(Boolean(filter.endsInMate));
 
   const submitFilter = (e: FormEvent) => {
@@ -86,6 +87,7 @@ export function GameViewerPanel({
       ...(parseOpt(minYear) !== undefined ? { minYear: parseOpt(minYear) } : {}),
       ...(parseOpt(maxYear) !== undefined ? { maxYear: parseOpt(maxYear) } : {}),
       ...(parseOpt(minElo) !== undefined ? { minElo: parseOpt(minElo) } : {}),
+      ...(parseOpt(maxElo) !== undefined ? { maxElo: parseOpt(maxElo) } : {}),
       ...(endsInMate ? { endsInMate: true } : {}),
     };
     onApplyFilter(next);
@@ -99,6 +101,7 @@ export function GameViewerPanel({
     setMinYear('');
     setMaxYear('');
     setMinElo('');
+    setMaxElo('');
     setEndsInMate(false);
     onApplyFilter({ page: 1, pageSize: filter.pageSize ?? 50 });
   };
@@ -273,7 +276,10 @@ export function GameViewerPanel({
                   <div className="row" style={{ gap: 6 }}>
                     <input type="number" placeholder="Année min" value={minYear} onChange={(e) => setMinYear(e.target.value)} style={{ flex: 1 }} />
                     <input type="number" placeholder="Année max" value={maxYear} onChange={(e) => setMaxYear(e.target.value)} style={{ flex: 1 }} />
-                    <input type="number" placeholder="Elo min" value={minElo} onChange={(e) => setMinElo(e.target.value)} style={{ flex: 1 }} />
+                  </div>
+                  <div className="row" style={{ gap: 6 }}>
+                    <input type="number" placeholder="Elo min (ex: 1400)" value={minElo} onChange={(e) => setMinElo(e.target.value)} style={{ flex: 1 }} />
+                    <input type="number" placeholder="Elo max (ex: 1900)" value={maxElo} onChange={(e) => setMaxElo(e.target.value)} style={{ flex: 1 }} />
                   </div>
                   <label className="check small">
                     <input

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CompetitionMatchRecord, CompetitionOpponent, OfficialPersonalityMeta, PlayerProfile } from '@rcg/shared';
+import { computeSrsFingerprint, type CompetitionMatchRecord, type CompetitionOpponent, type OfficialPersonalityMeta, type PlayerProfile } from '@rcg/shared';
 import { START_FEN, fenAt, fromFen, fromPgn, statusAt, toPgn, turnAt, uciMoves, type GameState } from './domain/chessGame';
 import { detectOpening, getPositionContinuations } from './domain/openings';
 import { buildPgnFilename, downloadPgnFile, formatAnnotatedPgn, type PgnMetadata } from './domain/pgnExport';
@@ -8,6 +8,7 @@ import { remaining } from './domain/clockController';
 import { api } from './services/apiClient';
 import { useChessApp, type GameSettings, type SideConfig } from './state/useChessApp';
 import { useGameReview } from './state/useGameReview';
+import { useIntuitionAssist } from './state/useIntuitionAssist';
 import { usePvPreview } from './state/usePvPreview';
 import { analyzePositionDangers } from './domain/tacticalThreats';
 import { useOpenings } from './state/useOpenings';
@@ -28,6 +29,7 @@ import { PlayerHistoryPanel } from './components/game/PlayerHistoryPanel';
 import { AnalysisPanel } from './components/game/AnalysisPanel';
 import { GameReviewPanel } from './components/game/GameReviewPanel';
 import { AdvisorPanel } from './components/game/AdvisorPanel';
+import { IntuitionStrip } from './components/game/IntuitionStrip';
 import { MoveConfirmOverlay } from './components/game/MoveConfirmOverlay';
 import { GameResultModal } from './components/game/GameResultModal';
 import { PgnFenModal } from './components/game/PgnFenModal';
@@ -46,6 +48,10 @@ import { PositionJudgePanel } from './components/learn/PositionJudgePanel';
 import { TacticsStrategyPanel } from './components/learn/TacticsStrategyPanel';
 import { LearnArticlesPanel } from './components/learn/LearnArticlesPanel';
 import { CoachModePanel } from './components/learn/CoachModePanel';
+import { SrsReviewPanel } from './components/learn/SrsReviewPanel';
+import { TabiyaSparringPanel } from './components/learn/TabiyaSparringPanel';
+import { BlindCalculationPanel } from './components/learn/BlindCalculationPanel';
+import { extractSrsCardFromCoachFeedback, extractSrsFromGameReview } from './domain/learn/srsExtractor';
 import { useLearnHub } from './state/useLearnHub';
 import { GameViewerPanel } from './components/viewer/GameViewerPanel';
 import { AnnotatedMoveList } from './components/viewer/AnnotatedMoveList';
@@ -91,8 +97,9 @@ export function App() {
     hasAdvisorEngine: Boolean(app.advisorEngineId),
     onRequestEngineAdvice: (g) => app.actions.requestHint(undefined, g),
   });
+  const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const endgames = useEndgameTrainer(view === 'learn' && learnTab === 'endgames', app.engines);
-  const learn = useLearnHub(view === 'learn', learnTab, app.ws, app.engines, openings.index);
+  const learn = useLearnHub(view === 'learn', learnTab, app.ws, app.engines, openings.index, playerProfile?.history ?? []);
 
   const [puzzleFlipId, setPuzzleFlipId] = useState<string | null>(null);
   const [trainerFlipped, setTrainerFlipped] = useState(false);
@@ -118,8 +125,9 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showPgn, setShowPgn] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
-  const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const [dismissedResultKey, setDismissedResultKey] = useState<string | null>(null);
+  const [srsNotice, setSrsNotice] = useState<{ forKey: string; text: string } | null>(null);
+  const recordedWeaknessFpRef = useRef<string | null>(null);
 
   const matchCounterRef = useRef(0);
   const recordedHistoryMatchRef = useRef<number | null>(null);
@@ -134,6 +142,27 @@ export function App() {
   const review = useGameReview({ ws: app.ws, engines: app.engines, game, openingIndex: openings.index });
   const gameKey = `${game.startFen}|${game.moves.map((m) => m.uci).join(' ')}`;
   const pvPreview = usePvPreview(gameKey, game.ply);
+
+  const intuitionSurface: 'game' | 'coach' | 'none' =
+    view === 'game' && !activeCompetition
+      ? 'game'
+      : view === 'learn' && learnTab === 'coach'
+        ? 'coach'
+        : 'none';
+  const intuition = useIntuitionAssist({
+    surface: intuitionSurface,
+    game: intuitionSurface === 'coach' ? learn.coach.game : game,
+    humanColor:
+      intuitionSurface === 'coach'
+        ? (learn.coach.waitingToContinue || learn.coach.evaluating || learn.coach.coachThinking ? null : learn.coach.playerColor)
+        : app.humanSide,
+    isOver:
+      intuitionSurface === 'coach'
+        ? learn.coach.status.result !== '*' || Boolean(learn.coach.pvPreview.preview)
+        : app.status.result !== '*' || Boolean(pvPreview.preview),
+    engines: app.engines,
+    preferredEngineId: app.advisorEngineId,
+  });
 
   const startStandardGame = (overrideSettings?: GameSettings, preferredOrientation?: 'w' | 'b') => {
     setActiveCompetition(null);
@@ -249,8 +278,12 @@ export function App() {
     if (view === 'game' && pvPreview.boardOverlay) {
       return pvPreview.boardOverlay.arrows;
     }
-    if (!app.showArrows) return [];
-    const merged = [...app.arrows];
+    const hintArrows = intuitionSurface === 'game' ? intuition.hintOutput.arrows : [];
+    if (!app.showArrows) return hintArrows;
+    const merged = [...hintArrows];
+    for (const a of app.arrows) {
+      if (!merged.some((m) => m.from === a.from && m.to === a.to)) merged.push(a);
+    }
     if (view === 'game' && !app.analysisOn && review.report) {
       const nextRev = review.movesByPly.get(game.ply + 1);
       if (
@@ -317,7 +350,7 @@ export function App() {
       }
     });
     return merged;
-  }, [view, pvPreview.boardOverlay, app.showArrows, app.analysisOn, review.report, review.movesByPly, openingPrefs.guideInGame, openingPrefs.showOpeningArrows, activeCompetition, app.humanSide, app.arrows, openings.index, game]);
+  }, [view, pvPreview.boardOverlay, intuitionSurface, intuition.hintOutput.arrows, app.showArrows, app.analysisOn, review.report, review.movesByPly, openingPrefs.guideInGame, openingPrefs.showOpeningArrows, activeCompetition, app.humanSide, app.arrows, openings.index, game]);
 
   useEffect(() => {
     const onKeyDown = (e: { code: string; target: EventTarget | null }) => {
@@ -329,6 +362,31 @@ export function App() {
         if (e.code === 'KeyF' && pid) setPuzzleFlipId((cur) => (cur === pid ? null : pid));
         else if (e.code === 'ArrowLeft' && puzzles.session) puzzles.actions.gotoPly(puzzles.session.game.ply - 1);
         else if (e.code === 'ArrowRight' && puzzles.session) puzzles.actions.gotoPly(puzzles.session.game.ply + 1);
+        return;
+      }
+      if (view === 'learn' && learnTab === 'coach') {
+        if (learn.coach.pvPreview.preview) {
+          if (e.code === 'Escape') learn.coach.pvPreview.actions.closePreview();
+          else if (e.code === 'ArrowLeft') learn.coach.pvPreview.actions.prevStep();
+          else if (e.code === 'ArrowRight') learn.coach.pvPreview.actions.nextStep();
+          else if (e.code === 'Home') learn.coach.pvPreview.actions.firstStep();
+          else if (e.code === 'End') learn.coach.pvPreview.actions.lastStep();
+          else if (e.code === 'KeyF') learn.coach.actions.toggleFlip();
+        } else if (e.code === 'KeyF') {
+          learn.coach.actions.toggleFlip();
+        }
+        return;
+      }
+      if (view === 'learn' && learnTab === 'srs') {
+        if (e.code === 'KeyF') learn.srs.actions.toggleFlip();
+        return;
+      }
+      if (view === 'learn' && learnTab === 'tabiyas') {
+        if (e.code === 'KeyF') learn.tabiyas.actions.toggleFlip();
+        return;
+      }
+      if (view === 'learn' && learnTab === 'calculation') {
+        if (e.code === 'KeyF') learn.calculation.actions.toggleFlip();
         return;
       }
       if (view === 'learn' && learnTab === 'openings') {
@@ -372,7 +430,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, learnTab, orientation, setOrientation, actions, game.ply, pvPreview.preview, pvPreview.actions, puzzles.session, puzzles.actions, trainer.session, trainer.actions, endgames.session, endgames.actions, viewer.actions, viewer.setOrientation, viewer.viewerMode, mates.actions]);
+  }, [view, learnTab, orientation, setOrientation, actions, game.ply, pvPreview.preview, pvPreview.actions, learn.coach.pvPreview.preview, learn.coach.pvPreview.actions, learn.coach.actions, learn.srs.actions, learn.tabiyas.actions, learn.calculation.actions, puzzles.session, puzzles.actions, trainer.session, trainer.actions, endgames.session, endgames.actions, viewer.actions, viewer.setOrientation, viewer.viewerMode, mates.actions]);
 
   const inPuzzles = view === 'puzzles';
   const inLearn = view === 'learn';
@@ -444,6 +502,28 @@ export function App() {
               : (gameInCheck ? findKingSquare(fen, turn) : null);
   const boardOrientation = inPuzzles ? puzzleOrientation : inOpenings ? trainerOrientation : inEndgames ? endgameOrientation : lBoard ? lBoard.orientation : inMates ? mates.orientation : inViewer ? viewer.orientation : orientation;
   const showArrowsToggle = (view === 'game' && !activeCompetition) || allowViewerAnalysis;
+  const activeSquareHighlights = useMemo(() => {
+    const base = lBoard ? [...lBoard.squareHighlights] : [];
+    if (intuitionSurface === 'none') return base.length > 0 ? base : undefined;
+    for (const h of intuition.hintOutput.highlights) {
+      if (!base.some((x) => x.square === h.square)) base.push(h);
+    }
+    if (intuition.scanOverlay) {
+      for (const h of intuition.scanOverlay.highlights) {
+        if (!base.some((x) => x.square === h.square)) base.push(h);
+      }
+    }
+    return base.length > 0 ? base : undefined;
+  }, [lBoard, intuitionSurface, intuition.hintOutput.highlights, intuition.scanOverlay]);
+  const coachArrowsWithHints = useMemo(() => {
+    if (!lBoard) return [];
+    if (intuitionSurface !== 'coach' || intuition.hintOutput.arrows.length === 0) return lBoard.arrows;
+    const merged = [...intuition.hintOutput.arrows];
+    for (const a of lBoard.arrows) {
+      if (!merged.some((m) => m.from === a.from && m.to === a.to)) merged.push(a);
+    }
+    return merged;
+  }, [lBoard, intuitionSurface, intuition.hintOutput.arrows]);
   const engineName = (id?: string) => app.engines.find((e) => e.id === id)?.name ?? 'Moteur';
 
   const nameOf = (s: SideConfig) => {
@@ -528,6 +608,46 @@ export function App() {
     openAndStartReview(loaded);
   };
 
+  const reviewTargetColor: 'w' | 'b' = humanMatchColor ?? orientation;
+  const reviewSrsExtraction = useMemo(() => {
+    if (review.status !== 'done' || !review.report || game.moves.length === 0) return null;
+    const oppSide = reviewTargetColor === 'w' ? settings.black : settings.white;
+    return extractSrsFromGameReview({
+      game,
+      report: review.report,
+      playerColor: reviewTargetColor,
+      result: app.status.result,
+      ...(currentOpening?.eco ? { openingEco: currentOpening.eco } : {}),
+      ...(currentOpening?.name ? { openingName: currentOpening.name } : {}),
+      opponentName: nameOf(oppSide),
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [review.status, review.report, game, reviewTargetColor, app.status.result, currentOpening, settings.white, settings.black, playerProfile]);
+
+  // Alimente automatiquement la Cartographie des faiblesses à la fin d'un Bilan Stockfish
+  useEffect(() => {
+    if (!reviewSrsExtraction) return;
+    const fp = reviewSrsExtraction.sample.sampleFingerprint;
+    if (recordedWeaknessFpRef.current === fp) return;
+    recordedWeaknessFpRef.current = fp;
+    void learn.srs.actions.recordSample(reviewSrsExtraction.sample);
+  }, [reviewSrsExtraction, learn.srs.actions]);
+
+  const coachSrsCandidate = useMemo(() => {
+    const fb = learn.coach.activeFeedback;
+    if (!fb) return null;
+    return extractSrsCardFromCoachFeedback({
+      feedback: fb,
+      opponentName: `Coach (${learn.coach.coachStrength === 'max' ? 'Max' : learn.coach.coachStrength})`,
+    });
+  }, [learn.coach.activeFeedback, learn.coach.coachStrength]);
+
+  const coachSrsAlreadySaved = useMemo(() => {
+    if (!coachSrsCandidate) return false;
+    const fp = computeSrsFingerprint(coachSrsCandidate.fenBefore, coachSrsCandidate.mistakeUci);
+    return learn.srs.cards.some((c) => c.fingerprint === fp);
+  }, [coachSrsCandidate, learn.srs.cards]);
+
   const reviewEvalPly = !app.analysisOn && view === 'game' ? review.report?.plies[game.ply] : null;
   const effectiveEvalView = reviewEvalPly?.score
     ? { score: reviewEvalPly.score, turn: reviewEvalPly.turn }
@@ -584,6 +704,11 @@ export function App() {
         <div className="sidebar-section">
           <button type="button" className={view === 'learn' ? 'on' : ''} onClick={() => setView('learn')} aria-current={view === 'learn' || undefined}>
             <Icon name="learn" size={17} />Apprendre
+            {learn.srs.dueCount > 0 && (
+              <span className="chip small mono" style={{ marginLeft: 'auto', padding: '1px 6px' }}>
+                {learn.srs.dueCount}
+              </span>
+            )}
           </button>
           <button type="button" className={view === 'viewer' ? 'on' : ''} onClick={() => setView('viewer')} aria-current={view === 'viewer' || undefined}>
             <Icon name="database" size={17} />Bases
@@ -675,11 +800,35 @@ export function App() {
               </div>
             )}
             <div className="board-wrap">
-              {!inPuzzles && !inOpenings && !inEndgames && !inMates && (!inViewer || allowViewerAnalysis) && (
-                <EvalBar score={effectiveEvalView?.score ?? null} turn={effectiveEvalView?.turn ?? turn} orientation={boardOrientation} />
-              )}
+              {!inPuzzles &&
+                !inOpenings &&
+                !inEndgames &&
+                !inMates &&
+                (!inViewer || allowViewerAnalysis) &&
+                !(intuitionSurface !== 'none' && intuition.prefs.hideEvalBar) && (
+                  <EvalBar score={effectiveEvalView?.score ?? null} turn={effectiveEvalView?.turn ?? turn} orientation={boardOrientation} />
+                )}
               {inEndgames && endgames.assistMode !== 'none' && <EvalBar score={endgames.lastEval?.score ?? null} turn={endgames.lastEval?.turn ?? turn} orientation={boardOrientation} />}
               <div className="board-col">
+                {intuitionSurface !== 'none' && (
+                  <IntuitionStrip
+                    hasEngine={app.engines.length > 0}
+                    isHumanTurn={intuition.isHumanTurn}
+                    probing={intuition.probing}
+                    liveSignalsEnabled={intuition.prefs.liveSignalsEnabled}
+                    sharpness={intuition.sharpness}
+                    opponentSlip={intuition.opponentSlip}
+                    hintLevel={intuition.hintLevel}
+                    hintOutput={intuition.hintOutput}
+                    hintLoading={intuition.hintLoading}
+                    scanActive={intuition.scanActive}
+                    scanOverlay={intuition.scanOverlay}
+                    hideEvalBar={intuition.prefs.hideEvalBar}
+                    onToggleHideEvalBar={() => intuition.updatePrefs({ hideEvalBar: !intuition.prefs.hideEvalBar })}
+                    onAdvanceHint={intuition.advanceHint}
+                    onClearHint={intuition.clearHint}
+                  />
+                )}
                 {inPuzzles ? (
                   <PlayerBanner
                     name={puzzles.session ? `Adversaire #${puzzles.session.puzzle.id}` : 'Adversaire'}
@@ -772,6 +921,8 @@ export function App() {
                   pieceModelId={pieceModelId} onPieceModelChange={changePieceModel}
                   arrowsEnabled={app.showArrows}
                   onToggleArrows={showArrowsToggle ? () => app.setShowArrows(!app.showArrows) : undefined}
+                  scanActive={intuition.scanActive}
+                  onToggleScan={intuitionSurface !== 'none' ? intuition.toggleScanPinned : undefined}
                   onFlip={() => {
                     if (inPuzzles) {
                       const pid = puzzles.session?.puzzle.id ?? null;
@@ -791,8 +942,8 @@ export function App() {
                     }
                   }}
                   fen={fen} orientation={boardOrientation} lastMove={lastMove} checkSquare={checkSquare}
-                  arrows={inPuzzles ? (pBoard?.arrows ?? []) : inOpenings ? (tBoard?.arrows ?? []) : inEndgames ? (eBoard?.arrows ?? []) : lBoard ? lBoard.arrows : inMates ? (mBoard?.arrows ?? []) : inViewer ? (vBoard ? vBoard.arrows : app.arrows) : gameArrows}
-                  squareHighlights={lBoard ? lBoard.squareHighlights : undefined}
+                  arrows={inPuzzles ? (pBoard?.arrows ?? []) : inOpenings ? (tBoard?.arrows ?? []) : inEndgames ? (eBoard?.arrows ?? []) : lBoard ? coachArrowsWithHints : inMates ? (mBoard?.arrows ?? []) : inViewer ? (vBoard ? vBoard.arrows : app.arrows) : gameArrows}
+                  squareHighlights={activeSquareHighlights}
                   interactive={inPuzzles ? Boolean(pBoard?.interactive) : inOpenings ? Boolean(tBoard?.interactive) : inEndgames ? Boolean(eBoard?.interactive) : lBoard ? lBoard.interactive : inMates ? Boolean(mBoard?.interactive) : inViewer ? Boolean(vBoard?.interactive) : (!activePvOverlay && app.humanSide !== null && !app.moveChecking && !app.pendingMoveWarning)}
                   humanSide={inPuzzles ? (pBoard?.humanSide ?? null) : inOpenings ? (tBoard?.humanSide ?? null) : inEndgames ? (eBoard?.humanSide ?? null) : lBoard ? lBoard.humanSide : inMates ? (mBoard?.humanSide ?? null) : inViewer ? (vBoard?.humanSide ?? null) : app.humanSide}
                   legalTargets={inPuzzles ? (pBoard?.legalTargets ?? (() => [])) : inOpenings ? (tBoard?.legalTargets ?? (() => [])) : inEndgames ? (eBoard?.legalTargets ?? (() => [])) : lBoard ? lBoard.legalTargets : inMates ? (mBoard?.legalTargets ?? (() => [])) : inViewer ? (vBoard?.legalTargets ?? (() => [])) : app.helpers.legalTargets}
@@ -1053,6 +1204,24 @@ export function App() {
                       onStop={review.actions.stopReview}
                       onGotoPly={actions.gotoPly}
                       onOpenEngines={() => setShowEngines(true)}
+                      srsCandidateCount={reviewSrsExtraction?.cards.length ?? 0}
+                      srsNotice={srsNotice?.forKey === gameKey ? srsNotice.text : null}
+                      onImportToSrs={() => {
+                        if (!reviewSrsExtraction || reviewSrsExtraction.cards.length === 0) return;
+                        void learn.srs.actions.addCards(reviewSrsExtraction.cards).then((res) => {
+                          setSrsNotice({
+                            forKey: gameKey,
+                            text:
+                              res.addedCount > 0
+                                ? `${res.addedCount} flashcard${res.addedCount > 1 ? 's' : ''} ajoutée${res.addedCount > 1 ? 's' : ''} aux Révisions SRS${res.skippedCount > 0 ? ` (${res.skippedCount} déjà présente${res.skippedCount > 1 ? 's' : ''})` : ''}.`
+                                : 'Ces erreurs figurent déjà dans votre deck SRS.',
+                          });
+                        });
+                      }}
+                      onOpenSrsHub={() => {
+                        setView('learn');
+                        setLearnTab('srs');
+                      }}
                     />
                     {game.moves.length > 0 && (
                       <MoveHistoryPanel
@@ -1076,20 +1245,33 @@ export function App() {
                     engines={app.engines}
                     engineId={app.advisorEngineId}
                     onEngine={app.setAdvisorEngineId}
-                    auto={app.advisorAuto}
-                    onAuto={app.setAdvisorAuto}
                     moveCheck={app.moveCheckEnabled}
                     onMoveCheck={app.setMoveCheckEnabled}
-                    loading={app.advisorLoading}
-                    hint={app.advisorHint}
                     disabled={Boolean(activeCompetition) || app.status.result !== '*'}
                     canPlayHint={app.humanSide !== null && !activeCompetition}
-                    onRequestHint={() => actions.requestHint()}
+                    currentFen={fenAt(game)}
+                    currentPly={game.ply}
+                    prefs={intuition.prefs}
+                    onUpdatePrefs={intuition.updatePrefs}
+                    hintLevel={intuition.hintLevel}
+                    hintOutput={intuition.hintOutput}
+                    hintLoading={intuition.hintLoading}
+                    sharpness={intuition.sharpness}
+                    opponentSlip={intuition.opponentSlip}
+                    scanActive={intuition.scanActive}
+                    onToggleScan={intuition.toggleScanPinned}
+                    onSetHintLevel={intuition.setCascadingHintLevel}
+                    onClearHint={intuition.clearHint}
                     onPlayHint={(uci) => actions.humanMove({
                       from: uci.slice(0, 2),
                       to: uci.slice(2, 4),
                       ...(uci[4] ? { promotion: uci[4] as 'q' | 'r' | 'b' | 'n' } : {}),
                     })}
+                    activePreview={pvPreview.preview}
+                    onOpenPreview={pvPreview.actions.openPreview}
+                    onGotoPreviewStep={pvPreview.actions.gotoStep}
+                    onTogglePreviewAutoPlay={pvPreview.actions.toggleAutoPlay}
+                    onClosePreview={pvPreview.actions.closePreview}
                   />
                 )}
               </>
@@ -1175,6 +1357,10 @@ export function App() {
                       onHint={viewer.actions.hintGuess}
                       onReveal={viewer.actions.revealGuess}
                       onViewFullGame={() => viewer.actions.changeViewerMode('browse')}
+                      hasToleranceEngine={viewer.hasToleranceEngine}
+                      engineTolerance={viewer.engineTolerance}
+                      verifyingGuess={viewer.verifyingGuess}
+                      onEngineToleranceChange={viewer.setEngineTolerance}
                     />
                   )}
                 </GameViewerPanel>
@@ -1205,7 +1391,7 @@ export function App() {
               </>
             ) : view === 'learn' ? (
               <>
-                <LearnSubNav active={learnTab} onChange={setLearnTab} />
+                <LearnSubNav active={learnTab} onChange={setLearnTab} srsDueCount={learn.srs.dueCount} />
                 {learnTab === 'coach' ? (
                   <CoachModePanel
                     engines={app.engines}
@@ -1236,6 +1422,142 @@ export function App() {
                     onUndo={learn.coach.actions.undoLastPlayerMove}
                     onSelectFeedbackPly={learn.coach.actions.selectFeedbackPly}
                     onDismissError={learn.coach.actions.dismissError}
+                    onOpenEngines={() => setShowEngines(true)}
+                    canRequestHint={intuition.isHumanTurn}
+                    hintLevel={intuition.hintLevel}
+                    hintOutput={intuition.hintOutput}
+                    hintLoading={intuition.hintLoading}
+                    onSetHintLevel={intuition.setCascadingHintLevel}
+                    onClearHint={intuition.clearHint}
+                    canSaveFeedbackToSrs={Boolean(coachSrsCandidate)}
+                    feedbackSavedToSrs={coachSrsAlreadySaved}
+                    onSaveFeedbackToSrs={() => {
+                      if (coachSrsCandidate) {
+                        void learn.srs.actions.addCards([coachSrsCandidate]);
+                      }
+                    }}
+                  />
+                ) : learnTab === 'srs' ? (
+                  <SrsReviewPanel
+                    subView={learn.srs.subView}
+                    onSubViewChange={learn.srs.setSubView}
+                    drillMode={learn.srs.drillMode}
+                    onDrillModeChange={learn.srs.actions.changeDrillMode}
+                    queueFilter={learn.srs.queueFilter}
+                    onQueueFilterChange={learn.srs.actions.changeQueueFilter}
+                    cards={learn.srs.cards}
+                    queue={learn.srs.queue}
+                    dueCount={learn.srs.dueCount}
+                    loading={learn.srs.loading}
+                    error={learn.srs.error}
+                    currentCard={learn.srs.currentCard}
+                    stage={learn.srs.stage}
+                    stageStatus={learn.srs.stageStatus}
+                    hintLevel={learn.srs.hintLevel}
+                    feedback={learn.srs.feedback}
+                    scheduledDaysResult={learn.srs.scheduledDaysResult}
+                    waitingForPunishStep={learn.srs.waitingForPunishStep}
+                    dashboard={learn.srs.dashboard}
+                    onSelectCard={learn.srs.actions.selectCard}
+                    onProceedToPunish={learn.srs.actions.proceedToPunishStage}
+                    onRequestHint={learn.srs.actions.requestHint}
+                    onReveal={learn.srs.actions.revealAnswer}
+                    onNextCard={learn.srs.actions.nextCard}
+                    onDeleteCard={(id) => void learn.srs.actions.removeCard(id)}
+                    onDismissError={learn.srs.actions.dismissError}
+                    onGoToCoach={() => setLearnTab('coach')}
+                    onGoToReview={() => {
+                      setView('game');
+                      setGameTab('review');
+                    }}
+                  />
+                ) : learnTab === 'tabiyas' ? (
+                  <TabiyaSparringPanel
+                    engines={app.engines}
+                    subMode={learn.tabiyas.subMode}
+                    onSubModeChange={learn.tabiyas.setSubMode}
+                    activeTabiya={learn.tabiyas.activeTabiya}
+                    playerColor={learn.tabiyas.playerColor}
+                    strength={learn.tabiyas.strength}
+                    onStrengthChange={learn.tabiyas.setStrength}
+                    engineId={learn.tabiyas.engineId}
+                    onEngineChange={learn.tabiyas.setEngineId}
+                    showStructureHighlights={learn.tabiyas.showStructureHighlights}
+                    onShowStructureHighlightsChange={learn.tabiyas.setShowStructureHighlights}
+                    game={learn.tabiyas.game}
+                    status={learn.tabiyas.status}
+                    engineThinking={learn.tabiyas.engineThinking}
+                    sideSwap={learn.tabiyas.sideSwap}
+                    error={learn.tabiyas.error}
+                    drawingFromDb={learn.tabiyas.drawingFromDb}
+                    dbSourceNote={learn.tabiyas.dbSourceNote}
+                    eloBand={learn.tabiyas.eloBand}
+                    onEloBandChange={learn.tabiyas.setEloBand}
+                    ecoFilter={learn.tabiyas.ecoFilter}
+                    onEcoFilterChange={learn.tabiyas.setEcoFilter}
+                    compilingTree={learn.tabiyas.compilingTree}
+                    humanTree={learn.tabiyas.humanTree}
+                    currentHumanNode={learn.tabiyas.currentHumanNode}
+                    lastHumanMoveInfo={learn.tabiyas.lastHumanMoveInfo}
+                    outOfTheoryMove={learn.tabiyas.outOfTheoryMove}
+                    onSelectTabiya={learn.tabiyas.actions.selectTabiya}
+                    onStartNewSide={learn.tabiyas.actions.startNewTabiyaSide}
+                    onDrawRealTabiyaFromDb={() => void learn.tabiyas.actions.drawRealTabiyaFromDb()}
+                    onCompileHumanTree={(side) => void learn.tabiyas.actions.compileHumanTree(side)}
+                    onJumpToCriticalNode={learn.tabiyas.actions.jumpToCriticalNode}
+                    onStartSideSwap={learn.tabiyas.actions.startTemporarySideSwap}
+                    onResumeOriginalSide={learn.tabiyas.actions.resumeOriginalSideHere}
+                    onRewindBeforeSideSwap={learn.tabiyas.actions.rewindBeforeSideSwap}
+                    onDismissError={learn.tabiyas.actions.dismissError}
+                    onOpenDatabases={() => setView('viewer')}
+                    onOpenEngines={() => setShowEngines(true)}
+                  />
+                ) : learnTab === 'calculation' ? (
+                  <BlindCalculationPanel
+                    study={learn.calculation.study}
+                    studyIdx={learn.calculation.studyIdx}
+                    isCustom={learn.calculation.isCustom}
+                    activeTitle={learn.calculation.activeTitle}
+                    activePrompt={learn.calculation.activePrompt}
+                    playerColor={learn.calculation.playerColor}
+                    targetPlies={learn.calculation.targetPlies}
+                    requireCandidates={learn.calculation.requireCandidates}
+                    inputStage={learn.calculation.inputStage}
+                    candidateChips={learn.calculation.candidateChips}
+                    imaginedPlies={learn.calculation.imaginedPlies}
+                    virtualSnap={learn.calculation.virtualSnap}
+                    pieceFilter={learn.calculation.pieceFilter}
+                    sanInput={learn.calculation.sanInput}
+                    inputError={learn.calculation.inputError}
+                    verifying={learn.calculation.verifying}
+                    hasEngine={learn.calculation.hasEngine}
+                    grade={learn.calculation.grade}
+                    replayPly={learn.calculation.replayPly}
+                    drawingDb={learn.calculation.drawingDb}
+                    stats={learn.calculation.stats}
+                    onSelectStudy={learn.calculation.actions.selectStudy}
+                    onNextStudy={learn.calculation.actions.nextStudy}
+                    onDrawFromDb={() => void learn.calculation.actions.drawFromDatabase()}
+                    onImportCurrentGame={() =>
+                      learn.calculation.actions.loadCustomFen(
+                        fenAt(game),
+                        'Position de la partie en cours',
+                      )
+                    }
+                    onTargetPliesChange={learn.calculation.actions.setTargetPlies}
+                    onRequireCandidatesChange={learn.calculation.actions.setRequireCandidates}
+                    onInputStageChange={learn.calculation.setInputStage}
+                    onRemoveCandidate={learn.calculation.actions.toggleCandidateUci}
+                    onStartLineWithCandidate={learn.calculation.actions.startLineWithCandidate}
+                    onPieceFilterChange={learn.calculation.setPieceFilter}
+                    onPickVirtualMove={learn.calculation.actions.appendVirtualUci}
+                    onSanInputChange={learn.calculation.setSanInput}
+                    onSubmitSanText={learn.calculation.actions.submitSanText}
+                    onPopLastPly={learn.calculation.actions.popLastImaginedPly}
+                    onResetCurrent={learn.calculation.actions.resetCurrent}
+                    onSubmitCalculation={learn.calculation.actions.submitCalculation}
+                    onReplayPlyChange={learn.calculation.setReplayPly}
+                    onDismissError={learn.calculation.actions.dismissError}
                     onOpenEngines={() => setShowEngines(true)}
                   />
                 ) : learnTab === 'openings' ? (
@@ -1308,6 +1630,9 @@ export function App() {
                   defend={endgames.defend}
                   assistMode={endgames.assistMode}
                   blunderAlerts={endgames.blunderAlerts}
+                  strictSurvival={endgames.strictSurvival}
+                  dbMaxPieces={endgames.dbMaxPieces}
+                  hasSyzygyConfigured={endgames.hasSyzygyConfigured}
                   strength={endgames.strength}
                   engineId={endgames.engineId}
                   progress={endgames.progress}
@@ -1329,6 +1654,12 @@ export function App() {
                   onChangeDefend={(v) => { setEndgameFlipped(false); endgames.actions.changeDefend(v); }}
                   onChangeAssistMode={endgames.actions.changeAssistMode}
                   onChangeBlunderAlerts={endgames.actions.setBlunderAlerts}
+                  onChangeStrictSurvival={endgames.actions.setStrictSurvival}
+                  onChangeDbMaxPieces={endgames.actions.setDbMaxPieces}
+                  onDrawFromDatabase={(n) => {
+                    setEndgameFlipped(false);
+                    void endgames.actions.drawFromDatabase(n);
+                  }}
                   onChangeStrength={endgames.actions.setStrength}
                   onChangeEngine={endgames.actions.setEngineId}
                   onRequestHint={endgames.actions.requestHint}

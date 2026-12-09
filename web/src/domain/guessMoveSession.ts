@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js';
+import { scoreToWinPercent, type PlyEval } from '@rcg/shared';
 import type { ArrowSpec } from '../components/board/boardTypes';
 import type { GameTree } from './gameTree';
 
@@ -12,6 +13,8 @@ export interface GuessStats {
   revealed: number;
   streak: number;
   bestStreak: number;
+  /** Coups différents de la partie mais validés par Stockfish (tolérance <= 3,5 % Win). */
+  altAccepted?: number;
 }
 
 export interface GuessFeedback {
@@ -356,6 +359,71 @@ export function submitGuessMove(
     feedback: {
       kind: 'wrong',
       text: "Ce n'est pas le coup joué dans la partie — réessayez ou demandez un indice.",
+    },
+  };
+}
+
+/** Tolérance par défaut en perte de probabilité de gain (3,5 % ~= 0,25 à 0,30 pion). */
+export const GUESS_ENGINE_WIN_LOSS_TOLERANCE = 3.5;
+
+/**
+ * Vérifie à partir de deux évaluations moteur (avant / après le coup alternatif du joueur)
+ * si l'alternative proposée est de force équivalente au meilleur choix (<= 3,5 % de perte Win%).
+ */
+export function evaluateGuessAlternativeFromPlies(params: {
+  playerColor: 'w' | 'b';
+  evalBefore: PlyEval | null;
+  evalAfter: PlyEval | null;
+  maxWinLossPct?: number;
+}): { accepted: boolean; winLossPct: number } {
+  const { playerColor, evalBefore, evalAfter } = params;
+  const maxLoss = params.maxWinLossPct ?? GUESS_ENGINE_WIN_LOSS_TOLERANCE;
+  if (!evalBefore?.score || !evalAfter?.score) {
+    return { accepted: false, winLossPct: 100 };
+  }
+  const winBefore = scoreToWinPercent(evalBefore.score, evalBefore.turn, playerColor);
+  const winAfter = scoreToWinPercent(evalAfter.score, evalAfter.turn, playerColor);
+  const winLossPct = Math.round(Math.max(0, winBefore - winAfter) * 10) / 10;
+  return {
+    accepted: winLossPct <= maxLoss,
+    winLossPct,
+  };
+}
+
+/**
+ * Valide un coup alternatif fort trouvé par le joueur dans « Devine le coup du maître »,
+ * conserve sa série et avance sur le coup historique du maître en expliquant les deux choix.
+ */
+export function acceptEngineAlternativeMove(
+  tree: GameTree,
+  session: GuessSession,
+  playedSan: string,
+  winLossPct: number,
+): GuessSession {
+  if (session.status !== 'playing') return session;
+  const targetId = tree.mainline[session.targetIndex];
+  const targetNode = targetId ? tree.nodes[targetId] : undefined;
+  const masterSan = targetNode?.san ?? targetNode?.uci ?? '?';
+
+  const clean = session.wrongAttemptsOnMove === 0 && session.hintLevel === 0;
+  const nextStreak = session.stats.streak + 1;
+  const nextStats: GuessStats = {
+    total: session.stats.total + 1,
+    firstTry: session.stats.firstTry + (clean ? 1 : 0),
+    withRetry: session.stats.withRetry + (clean ? 0 : 1),
+    revealed: session.stats.revealed,
+    streak: nextStreak,
+    bestStreak: Math.max(session.stats.bestStreak, nextStreak),
+    altAccepted: (session.stats.altAccepted ?? 0) + 1,
+  };
+
+  const advanced = advanceAfterMove(tree, session, nextStats, masterSan, false);
+  const lossNote = winLossPct <= 0.3 ? 'force égale' : `écart minime −${winLossPct}% Win`;
+  return {
+    ...advanced,
+    feedback: {
+      kind: advanced.status === 'solved' && session.mode === 'guess-game' ? 'done' : 'correct',
+      text: `Alternative maître validée : ${playedSan} (${lossNote}) ! Dans la partie, le maître a joué ${masterSan} — suite sur ${masterSan}.`,
     },
   };
 }

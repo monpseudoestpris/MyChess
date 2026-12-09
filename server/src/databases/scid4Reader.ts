@@ -239,6 +239,10 @@ export class Scid4Reader implements GameDatabaseReader {
     if (f.endsInMate && e.resultCode !== 1 && e.resultCode !== 2) return false;
     if (f.minPlies !== undefined && e.plyCount < f.minPlies) return false;
     if (f.minElo !== undefined && Math.max(e.whiteElo, e.blackElo) < f.minElo) return false;
+    if (f.maxElo !== undefined) {
+      const highest = Math.max(e.whiteElo, e.blackElo);
+      if (highest === 0 || highest > f.maxElo) return false;
+    }
     if (f.minYear !== undefined || f.maxYear !== undefined) {
       const year = (e.datePacked >>> 9) & 0x7ff;
       if (f.minYear !== undefined && year < f.minYear) return false;

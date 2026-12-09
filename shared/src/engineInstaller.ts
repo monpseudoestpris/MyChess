@@ -112,3 +112,29 @@ export interface StartEngineInstallRequest {
   /** Si true et que le toolkit ROCm est détecté, compile Lc0 avec support GPU AMD ROCm. */
   lc0UseRocm?: boolean;
 }
+
+export type SyzygyPackId = '3-4' | '5';
+
+export interface SyzygyStatusSnapshot {
+  syzygyDir: string;
+  present3to4Tables: number;
+  total3to4Tables: number;
+  present5Tables: number;
+  total5Tables: number;
+  totalFiles: number;
+  configuredEngineIds: string[];
+  phase: EngineInstallPhase;
+  stepLabel: string;
+  progress: number | null;
+  filesCompleted: number;
+  filesTotal: number;
+  bytesDownloaded: number;
+  error?: string;
+  logs: string[];
+  updatedAt: number;
+}
+
+export interface StartSyzygyInstallRequest {
+  packs?: SyzygyPackId[];
+  targetDir?: string;
+}
