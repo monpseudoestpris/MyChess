@@ -259,6 +259,35 @@ const CANONICAL_REPERTOIRE: Readonly<Record<string, OpeningRepertoireEntry>> = {
       ['d2d4', 'g8f6', 'g1f3', 'e7e6', 'e2e3', 'd7d5', 'f1d3', 'c7c5', 'c2c3'],
     ],
   },
+  attaque_cavaliers_au_bord: {
+    side: 'w',
+    lines: [
+      ['g1h3', 'd7d5', 'b1a3', 'e7e5', 'c2c3', 'g8f6'],
+      ['b1a3', 'e7e5', 'g1h3', 'd7d5', 'f2f3', 'b8c6'],
+    ],
+  },
+  promenade_royale: {
+    side: 'w',
+    lines: [
+      ['e2e4', 'e7e5', 'e1e2', 'g8f6', 'd2d3', 'f8c5'],
+      ['e2e4', 'c7c5', 'e1e2', 'b8c6', 'd2d3', 'g8f6'],
+      ['f2f3', 'e7e5', 'e1f2', 'd7d5'],
+    ],
+  },
+  sortie_dame_precoce: {
+    side: 'w',
+    lines: [
+      ['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g7g6', 'h5f3'],
+      ['e2e4', 'c7c5', 'd1h5', 'd7d6', 'f1c4', 'e7e6'],
+    ],
+  },
+  ouverture_du_crabe: {
+    side: 'w',
+    lines: [
+      ['a2a4', 'e7e5', 'h2h4', 'd7d5', 'a1a3', 'g8f6'],
+      ['a2a4', 'd7d5', 'h2h4', 'e7e5', 'g2g3', 'g8f6'],
+    ],
+  },
   systeme_hippopotame: {
     side: 'w',
     lines: [
@@ -543,6 +572,43 @@ const CANONICAL_REPERTOIRE: Readonly<Record<string, OpeningRepertoireEntry>> = {
       ['e2e4', 'e7e6', 'd2d4', 'd7d5', 'b1c3', 'd5e4', 'c3e4', 'b8d7', 'g1f3', 'g8f6'],
     ],
   },
+  defense_cavaliers_au_bord: {
+    side: 'b',
+    lines: [
+      ['e2e4', 'g8h6', 'd2d4', 'b8a6', 'b1c3', 'c7c6'],
+      ['d2d4', 'b8a6', 'e2e4', 'g8h6', 'b1c3', 'c7c6'],
+      ['c2c4', 'g8h6', 'd2d4', 'b8a6'],
+      ['g1f3', 'b8a6', 'd2d4', 'g8h6'],
+    ],
+  },
+  contre_promenade_royale: {
+    side: 'b',
+    lines: [
+      ['e2e4', 'e7e5', 'g1f3', 'e8e7'],
+      ['e2e4', 'e7e5', 'd2d4', 'e8e7'],
+      ['e2e4', 'e7e5', 'f1c4', 'e8e7'],
+      ['d2d4', 'd7d5', 'c2c4', 'e8d7'],
+      ['d2d4', 'd7d5', 'g1f3', 'e8d7'],
+    ],
+  },
+  contre_sortie_dame: {
+    side: 'b',
+    lines: [
+      ['e2e4', 'e7e5', 'g1f3', 'd8f6'],
+      ['e2e4', 'e7e5', 'b1c3', 'd8h4'],
+      ['e2e4', 'e7e5', 'f1c4', 'd8g5'],
+      ['d2d4', 'd7d5', 'c2c4', 'd8d6'],
+      ['d2d4', 'd7d5', 'g1f3', 'd8d6'],
+    ],
+  },
+  defense_des_deux_flancs: {
+    side: 'b',
+    lines: [
+      ['e2e4', 'a7a5', 'd2d4', 'h7h5', 'b1c3', 'a8a6'],
+      ['d2d4', 'a7a5', 'e2e4', 'h7h5', 'g1f3', 'a8a6'],
+      ['c2c4', 'a7a5', 'b1c3', 'h7h5'],
+    ],
+  },
 };
 
 const LABEL_TO_CANONICAL: Readonly<Record<string, keyof typeof CANONICAL_REPERTOIRE>> = {
@@ -638,6 +704,14 @@ const LABEL_TO_CANONICAL: Readonly<Record<string, keyof typeof CANONICAL_REPERTO
   'systeme reti': 'ouverture_reti',
   'systeme de londres': 'systeme_londres',
   'variante d echange espagnole': 'partie_espagnole_echange',
+  'attaque des cavaliers au bord': 'attaque_cavaliers_au_bord',
+  'defense des cavaliers au bord': 'defense_cavaliers_au_bord',
+  'promenade royale 2 re2': 'promenade_royale',
+  'contre promenade royale 2 re7': 'contre_promenade_royale',
+  'sortie de dame precoce 2 dh5': 'sortie_dame_precoce',
+  'contre sortie de dame 2 dh4': 'contre_sortie_dame',
+  'ouverture du crabe 1 a4 2 h4': 'ouverture_du_crabe',
+  'defense des deux flancs 1 a5 2 h5': 'defense_des_deux_flancs',
 };
 
 export const TEMPERAMENT_SECONDARY_OPENINGS: Readonly<
@@ -692,13 +766,22 @@ export function selectMatchRepertoirePlan(params: {
   favoriteOpenings: readonly string[];
   temperamentTag: TemperamentTag;
   elo: number;
+  strictFavorite?: boolean;
+  maxPliesOverride?: number;
   rng?: () => number;
 }): MatchRepertoirePlan | null {
+  if (params.strictFavorite) {
+    return {
+      source: 'favorite',
+      openings: params.favoriteOpenings,
+      maxPlies: params.maxPliesOverride ?? Math.max(6, maxRepertoirePliesForElo(params.elo)),
+    };
+  }
   const rng = params.rng ?? Math.random;
   const roll = rng();
   if (roll >= 0.85) return null;
 
-  const ceiling = maxRepertoirePliesForElo(params.elo);
+  const ceiling = params.maxPliesOverride ?? maxRepertoirePliesForElo(params.elo);
   const minPlies = Math.min(4, ceiling);
   const span = ceiling - minPlies + 1;
   const maxPlies = minPlies + Math.min(span - 1, Math.max(0, Math.floor(rng() * span)));

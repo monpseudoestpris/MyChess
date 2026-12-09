@@ -30,7 +30,7 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [dialectFilter, setDialectFilter] = useState<'all' | 'rodent4' | 'rodent5' | 'lc0'>('all');
-  const [collectionFilter, setCollectionFilter] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia' | 'cercle'>('all');
+  const [collectionFilter, setCollectionFilter] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'extreme' | 'maia' | 'cercle'>('all');
   const [leagueFilter, setLeagueFilter] = useState<'all' | PersonalityLeague>('all');
   const [temperamentFilter, setTemperamentFilter] = useState<'all' | TemperamentTag>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unbeaten' | 'beaten'>('all');
@@ -88,8 +88,9 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
   const gmCount = useMemo(() => catalog.filter((p) => p.collection === 'grandmaster').length, [catalog]);
   const celebCount = useMemo(() => catalog.filter((p) => p.collection === 'celebrity').length, [catalog]);
   const fantasyCount = useMemo(() => catalog.filter((p) => p.collection === 'fantasy').length, [catalog]);
+  const extremeCount = useMemo(() => catalog.filter((p) => p.collection === 'extreme').length, [catalog]);
   const maiaCount = useMemo(() => catalog.filter((p) => p.collection === 'maia').length, [catalog]);
-  const cercleCount = catalog.length - gmCount - celebCount - fantasyCount - maiaCount;
+  const cercleCount = catalog.length - gmCount - celebCount - fantasyCount - extremeCount - maiaCount;
 
   const beatenCount = useMemo(
     () => catalog.filter((p) => (duels[p.id]?.wins ?? 0) > 0).length,
@@ -202,6 +203,7 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
                   ['grandmaster', `Grands Maîtres (${gmCount})`],
                   ['celebrity', `Célébrités (${celebCount})`],
                   ['fantasy', `Fantasy (${fantasyCount})`],
+                  ['extreme', `Extrêmes (${extremeCount})`],
                   ...(maiaCount > 0 ? [['maia', `Maia (${maiaCount})`] as const] : []),
                   ['cercle', `Le Cercle (${cercleCount})`],
                 ] as const).map(([val, label]) => (

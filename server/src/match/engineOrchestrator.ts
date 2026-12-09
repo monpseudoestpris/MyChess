@@ -245,6 +245,8 @@ export class EngineOrchestrator {
         favoriteOpenings: officialMeta.favoriteOpenings,
         temperamentTag: officialMeta.temperamentTag,
         elo: officialMeta.elo,
+        ...(officialMeta.strictFavoriteOpenings ? { strictFavorite: true } : {}),
+        ...(officialMeta.repertoireMaxPlies !== undefined ? { maxPliesOverride: officialMeta.repertoireMaxPlies } : {}),
       });
       if (plan) this.repertoires.set(role, { plan, elo: officialMeta.elo });
     }

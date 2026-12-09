@@ -212,5 +212,21 @@ describe('openingRepertoire', () => {
       elo: 2400,
       maxPliesOverride: 2,
     })).toBeNull();
+
+    // strictFavorite force à 100 % les ouvertures caricaturées (même si rng >= 0.95)
+    const strictPlan = selectMatchRepertoirePlan({
+      role: 'white',
+      favoriteOpenings: ['Promenade Royale (2.Re2)', 'Contre-Promenade Royale (2...Re7)'],
+      temperamentTag: 'romantique',
+      elo: 1260,
+      strictFavorite: true,
+      maxPliesOverride: 12,
+      rng: () => 0.99,
+    });
+    expect(strictPlan).toEqual({
+      source: 'favorite',
+      openings: ['Promenade Royale (2.Re2)', 'Contre-Promenade Royale (2...Re7)'],
+      maxPlies: 12,
+    });
   });
 });

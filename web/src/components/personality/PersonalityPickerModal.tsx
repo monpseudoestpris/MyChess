@@ -36,7 +36,7 @@ export function PersonalityPickerModal({
   onClose,
 }: Props) {
   const [tab, setTab] = useState<'official' | 'engines'>('official');
-  const [collection, setCollection] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia' | 'cercle'>('all');
+  const [collection, setCollection] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'extreme' | 'maia' | 'cercle'>('all');
   const [dialect, setDialect] = useState<'all' | 'rodent4' | 'rodent5' | 'lc0'>('all');
   const [league, setLeague] = useState<'all' | PersonalityLeague>('all');
   const [onlyUnbeaten, setOnlyUnbeaten] = useState(false);
@@ -182,6 +182,7 @@ export function PersonalityPickerModal({
                     ['grandmaster', 'Grands Maîtres'],
                     ['celebrity', 'Célébrités'],
                     ['fantasy', 'Fantasy'],
+                    ['extreme', 'Extrêmes'],
                     ...(hasMaia ? [['maia', 'Maia'] as const] : []),
                     ['cercle', 'Le Cercle'],
                   ] as const).map(([v, label]) => (

@@ -58,7 +58,7 @@ export interface OfficialPersonalityMeta {
   /** Vrai lorsque la personnalité joue à la puissance maximale du moteur sans bridage UCI_Elo. */
   unboundedStrength?: boolean;
   /** Collection éditoriale à laquelle appartient la fiche ('cercle' par défaut). */
-  collection?: 'cercle' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia';
+  collection?: 'cercle' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia' | 'extreme';
   /** Nom du fichier de poids neuronal (.pb.gz) pour les personnalités Lc0 / Maia. */
   weightFileName?: string;
   league: PersonalityLeague;
@@ -69,6 +69,10 @@ export interface OfficialPersonalityMeta {
   bio: string;
   weakness: string;
   favoriteOpenings: [string, string];
+  /** Force l'utilisation à 100 % des ouvertures favorites lors d'un match (utile pour les ouvertures caricaturées). */
+  strictFavoriteOpenings?: boolean;
+  /** Surcharge optionnelle de la profondeur de récitation d'ouverture (en demi-coups). */
+  repertoireMaxPlies?: number;
   metrics: PersonalityStyleMetrics;
 }
 

@@ -5,6 +5,7 @@ import { GRANDMASTER_PERSONALITIES } from './grandmasterPersonalities';
 import { CELEBRITY_PERSONALITIES } from './celebrityPersonalities';
 import { FANTASY_PERSONALITIES } from './fantasyPersonalities';
 import { MAIA_PERSONALITIES } from './maiaPersonalities';
+import { EXTREME_PERSONALITIES } from './extremePersonalities';
 
 export type { OfficialPersonalitySpec };
 
@@ -15,6 +16,7 @@ export const OFFICIAL_SPECS: OfficialPersonalitySpec[] = [
   ...CELEBRITY_PERSONALITIES,
   ...FANTASY_PERSONALITIES,
   ...MAIA_PERSONALITIES,
+  ...EXTREME_PERSONALITIES,
 ];
 
 function stripSpec(spec: OfficialPersonalitySpec): OfficialPersonalityMeta {
