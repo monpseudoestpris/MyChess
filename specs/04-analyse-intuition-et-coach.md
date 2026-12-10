@@ -1,0 +1,52 @@
+# 04 — Bilan Stockfish, Dangers, Intuition sans Spoiler & Mode Coach
+
+> Périmètre : `server/src/analysis/gameReviewer.ts`, `shared/src/review.ts`, `web/src/domain/{tacticalThreats,pvExplorer,intuitionAssist,learn/coachAnalysis}.ts`, `web/src/state/{useGameReview,usePvPreview,useIntuitionAssist,useCoachMode}.ts`.
+
+## 1. Bilan de Partie Stockfish (`GameReviewer` & `shared/src/review.ts`)
+
+- **Canal** : WebSocket `/ws` (`review.start` / `review.stop` hors file bloquante → `review.started`, `review.ply`, `review.done`, `review.error`).
+- **Presets & réglages** (`MAX_REVIEW_PLIES = 500`) :
+  - `fast` : profondeur `12`, `MultiPV 1`, max `450 ms`/pli.
+  - `balanced` (défaut) : profondeur `16`, `MultiPV 2`, max `900 ms`/pli.
+  - `deep` : profondeur `20`, `MultiPV 2`, max `1800 ms`/pli.
+  - Mode temps par coup : `timePerPlyMs ∈ [100, 30 000]` ms (pilules UI `200/500/1000/2000/5000`, défaut `800 ms`, exécuté via `go movetime`), `multipv ∈ [1, 4]` (défaut UI `3`), persistés dans `mychess.reviewPrefs.v1`.
+- **Options UCI forcées** : `UCI_LimitStrength = false`, `UCI_ShowWDL = true`, `MultiPV = clamped(multipv)`.
+- **Annulation** : `review.stop` positionne `cancelled = true`, coupe les timers, envoie `stop` + `quit(500 ms)` et émet `review.done { cancelled: true }`.
+- **Calcul Win%, Précision & Classification (`shared/src/review.ts`)** :
+  - `cpToWinPercent(cp)` (borné `[-1000, +1000]`) : `50 + 50 * (2 / (1 + exp(-0.00368208 * cp)) - 1)`.
+  - `moveAccuracyFromWinLoss(winLoss)` : `clamp(103.1668 * exp(-0.04354 * winLoss) - 3.1669, 0, 100)` (`100` si `book` ou meilleur coup moteur).
+  - Classification par coup : `book` (`ply <= bookPlies`), `blunder` (`??` : entrée/oubli de mat forcé sauf si toujours mat ou `>= +500 cp`, ou `winLoss > 20`), `great` (`!` : meilleur coup ou `winLoss <= 0.5 && cpLoss <= 10` avec `winBefore - winSecond >= 15 && winBefore >= 35`), `best`, `excellent` (`<= 2`), `good` (`<= 5`), `inaccuracy` (`<= 10`, `?!`), `mistake` (`<= 20`, `?`).
+  - Résumé par camp : moyenne arithmétique de `accuracy` (0,1), `acpl` (entier) et occasions ratées (`missed-mate`, `missed-win`, `missed-tactic`).
+
+## 2. Dangers Bilatéraux & Rejeu de Variantes (`tacticalThreats.ts`, `pvExplorer.ts`)
+
+- **Dangers (`analyzePositionDangers`)** : calcule simultanément les dangers pour les **Blancs et les Noirs** (max `4` dangers/camp, triés `critical > high > medium`) : échec, mat en 1, mat forcé moteur, réfutation d'erreur, pression tactique (`cp >= 150 || matDelta >= 2`, `high` si `>= 350 || matDelta >= 3`), pièces en prise non défendues (`pieceVal >= 3` ou attaquant au trait), pièces attaquées par pièce moindre.
+- **Navigation PV (`PvLinePlayer`, `usePvPreview`)** : projection non destructive des variantes moteur sur le plateau 2D/3D (jusqu'à `24` coups affichés / `30` en preview), contrôles `|< < ▶/⏸ > >|`, lecture auto `1500 ms`/coup, raccourcis `←`/`→`/`Début`/`Fin`/`Échap`, réinitialisation dès changement de partie ou de pli.
+
+## 3. Aide & Intuition Sans Spoiler (`intuitionAssist.ts`, `useIntuitionAssist.ts`)
+
+- **Surfaces autorisées** : `Partie` (hors Compétition) et `Apprendre → Coach`. Strictement coupée en Compétition. Préférences dans `mychess.intuitionPrefs.v1` (incluant la bascule *Sans éval* masquant `EvalBar`).
+- **Sonde légère** : `review.start` (`preset: 'fast'`, `timePerPlyMs: 220`, `multipv: 2`, WDL actif) sur connexion WS dédiée.
+- **Indicateurs** :
+  - **Tranchant (`0..100`)** : calculé depuis WDL (`4*pW*pL*0.78 + (1-pD)*(1-|pW-pL|)*0.34`, boosté par `winGap * 1.35` max `52`) ou repli MultiPV. Niveaux : `calm` (`< 32`), `tense` (`32..59`), `sharp` (`>= 60`).
+  - **Moment critique** : `Win%(PV1) - Win%(PV2) >= 18` (`CRITICAL_WIN_GAP_THRESHOLD = 18`).
+  - **Opportunité adverse** : coup adverse offrant `winGain >= 15` (`OPPONENT_SLIP_WIN_GAIN_THRESHOLD = 15`) **et** `winAfter >= 38`.
+- **Indices en cascade (3 paliers)** :
+  1. **Radar de menace** : inversion légale du trait (`invertFenTurnForThreatRadar`, purge en-passant), sonde `220 ms` (`multipv: 1`) → flèche `danger`.
+  2. **Case de départ seule** : surlignage `#e5c481` avec badge `?` + flèche menace.
+  3. **Coup complet SAN** : flèche `best` + suite PV (`8` plis).
+- **Scan visuel tactique (`Alt` maintenu ou bouton `Scan`)** : pur client sans moteur (`computeTacticalScanOverlay`), nettoyé sur `blur`/`visibilitychange`. Marque pièces en prise (`!`), sous-défendues ou attaquées par pièce moindre (`A/D`, rouge pour soi / vert pour l'adversaire) et pièces non défendues (*loose pieces*, `0`, hors Roi et pions sur 2e/7e rangée).
+
+## 4. Mode Coach Interactif dès le Coup 1 (`coachAnalysis.ts`, `useCoachMode.ts`)
+
+- **Session** : jeu Blancs ou Noirs contre le Coach (forces `1000 | 1300 | 1600 | 1900 | 2200 | 'max'`, réponse Coach `movetime: 650 ms`), WebSocket dédié.
+- **Évaluation immédiate sans masquage `book`** : chaque coup joueur est analysé (`fenBefore` + `fenAfter`) via `review.start` (`balanced`, `timePerPlyMs: 800`, `multipv: 3`), avec ouverture ECO détectée, jusqu'à `3` meilleurs coups alternatifs et `4` risques/punitions projetables via `PvLinePlayer`.
+- **Classification Coach** : `best` (`played === bestMove`), `blunder` (`allowedMate || winLoss >= 20 || cpLoss >= 250`), `mistake` (`winLoss >= 10 || cpLoss >= 120`), `inaccuracy` (`winLoss >= 5 || cpLoss >= 55`), `excellent` (`winLoss <= 1.5 && cpLoss <= 20`), sinon `good`.
+- **Pause pédagogique** : si `pauseOnMistake` est actif, tout verdict `inaccuracy` / `mistake` / `blunder` met la partie en pause avec choix **Reprendre mon coup** ou **Continuer**, et bouton d'ajout 1-clic vers les révisions SRS.
+
+## 5. Critères d'Acceptation Vérifiables
+
+- L'annulation d'un bilan en cours arrête le processus Stockfish immédiatement sans bloquer les autres commandes WS.
+- Le relâchement de `Alt` ou la perte de focus (`blur`/`visibilitychange`) retire immédiatement le calque Scan visuel.
+- En Mode Coach, même le coup 1 reçoit une classification immédiate (pas de masquage `book`) et jusqu'à 3 alternatives `MultiPV`.
+- Les variantes PV jouées via `PvLinePlayer` ne modifient jamais l'historique réel de la partie en cours.
