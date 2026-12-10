@@ -23,17 +23,11 @@ import { createEnginePersonalityRepo, type PersonalityRepository } from '../pers
 import { OFFICIAL_PERSONALITIES, getOfficialById, isOfficialFileName } from '../personalities/officialRegistry';
 import { listAvailableMaiaPersonalities } from '../personalities/maiaPersonalities';
 import { PathGuardError } from '../security/pathGuard';
+import { isLocalRequest } from '../security/networkGuard';
 import { UciEngineProcess } from '../uci/uciProcess';
 import { RODENT_CATALOG } from '../personalities/rodentCatalog';
 
-const LOCAL_HOST_RE = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
-
-/** Anti DNS-rebinding / CSRF : Host et Origin doivent être locaux. */
-export function isLocalRequest(host: string | undefined, origin: string | undefined): boolean {
-  if (!host || !LOCAL_HOST_RE.test(host)) return false;
-  if (!origin) return true;
-  try { return LOCAL_HOST_RE.test(new URL(origin).host); } catch { return false; }
-}
+export { isLocalRequest };
 
 export function localOnly(req: Request, res: Response, next: NextFunction): void {
   if (!isLocalRequest(req.headers.host, req.headers.origin)) { res.status(403).json({ error: 'forbidden' }); return; }

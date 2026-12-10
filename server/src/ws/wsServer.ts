@@ -5,16 +5,21 @@ import type { ClientMessage, ServerMessage } from '@rcg/shared';
 import { EngineOrchestrator } from '../match/engineOrchestrator';
 import { GameReviewer } from '../analysis/gameReviewer';
 import type { EngineStore } from '../storage/engineStore';
-import { isLocalRequest } from '../routes/apiRouter';
+import { createNetworkGuard, type NetworkGuard } from '../security/networkGuard';
 import { createEnginePersonalityRepo } from '../personalities/personalityRepository';
 import { parsePersonality } from "@rcg/shared";
 
 const MAX_PAYLOAD = 64 * 1024;
 
-export function attachWebSocket(server: Server, store: EngineStore, appPersonalitiesDir: string): WebSocketServer {
+export function attachWebSocket(
+  server: Server,
+  store: EngineStore,
+  appPersonalitiesDir: string,
+  guard: NetworkGuard = createNetworkGuard({ mode: 'local' }),
+): WebSocketServer {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_PAYLOAD,
-    verifyClient: (info: { req: { headers: { host?: string; origin?: string } } }) =>
-      isLocalRequest(info.req.headers.host, info.req.headers.origin) });
+    verifyClient: (info: { req: { headers: { host?: string; origin?: string; cookie?: string } } }) =>
+      guard.verifyWsHeaders(info.req.headers) });
 
   wss.on('connection', (ws: WebSocket) => {
     const send = (m: ServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };

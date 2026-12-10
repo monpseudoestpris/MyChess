@@ -4,12 +4,17 @@
 GUI d'échecs locale (Node/React/Three.js) dans l'esthétique **Grand Cercle Contemporain** (`DESIGN.md`, Obsidienne & Or Champagne, fontes Noto embarquées) pour moteurs UCI (Stockfish, Rodent IV/V, Lc0/Maia, générique) & tablebases **Syzygy 3–4–5 pièces** : **160 personnalités officielles uniques** (**26 Grands Maîtres historiques**, **32 Célébrités historiques**, **12 figures Fantasy & Sci-Fi**, **16 Archétypes Extrêmes**, **11 Lc0/Maia** et **63 Figures du Cercle**), Elos fixes verrouillés et palmarès `V/N/D`, Atelier Sur-Mesure, 2D/3D (dont Acropole Romaine, Citadelle Médiévale, Terre du Milieu & Bureau d'Étude), animations fluides, flèches en relief, courbe Elo SVG, export PGN & bilan Stockfish, **Bases** (avec Solitaire Chess tolérant Stockfish), **Apprendre** (**Coach**, **Révisions SRS**, **Tabiyas & Théorie humaine `.si5`**, **Calcul à l'aveugle**, **Finales Syzygy `.si5`** & intuition sans spoiler), **Mats**, **Problèmes**, **Compétition** FIDE et mode **Adversaire Mystère**. Voir `README.md`.
 
 ## 2. Santé de Référence
-`npm run typecheck` vert (`0` erreur), `npm test` (`151/151` web verts ; `115/117` serveur verts — 2 tests `lc0Probe`/`maiaPersonalities` lisent les vrais poids Maia installés dans `~/.local/share/lc0/`) et `npm run build` vert.
+`npm run typecheck` vert (`0` erreur), `npm test` (`151/151` web verts ; `125/125` serveur verts), `npm run build` vert, `bash -n launch.sh && bash -n install.sh` verts.
 
 ## 3. Plan Actif
-Aucun (Packs A, B, C et D + 16 Personnalités Extrêmes terminés).
+Aucun (bootstrap `specs/` complété et plan `plan/2026-12-10/lan-access-and-installer.md` TERMINÉ).
 
 ## 4. Travaux Ponctuels Récents
+- **Accès Réseau Local (LAN) & Script d'Installation Portable Linux** (`plan/2026-12-10/lan-access-and-installer.md` TERMINÉ) :
+  - **Garde réseau LAN, PIN facultatif & service statique port unique** (`server/src/security/networkGuard.ts`, `server/src/index.ts`, `server/src/ws/wsServer.ts`, `server/src/routes/apiRouter.ts`, `server/tests/networkGuard.test.ts`) : mode `--lan` écoutant sur `0.0.0.0` avec filtrage RFC 1918 / loopback / `*.local` / `--allow-host` + contrôle `Same-Origin` strict, protection `--pin [CODE]` facultative (`timingSafeEqual`, rate-limit 5 essais / 60 s, cookie `HttpOnly; SameSite=Strict` vérifié sur HTTP/SSE/WS), et service direct du build statique `web/dist` avec fallback SPA + affichage des URLs LAN au démarrage.
+  - **Écran PIN frontend & lanceur LAN** (`web/src/components/auth/PinGateModal.tsx`, `web/src/main.tsx`, `web/src/services/apiClient.ts`, `launch.sh`) : composant `PinGate` sans surcoût quand `--pin` est inactif ; `./launch.sh --lan [--pin] [--port N] [--dev] [--allow-host H] [--rebuild]` avec build auto de `web/dist` et rappel pare-feu `ufw`.
+  - **Installateur Linux portable & CLI moteurs headless** (`install.sh`, `server/src/cli/installEngines.ts`, `server/tests/installEnginesCli.test.ts`) : détection auto `apt`/`dnf`/`pacman`, profils `--minimal` / `--cpu` / `--rocm` + `--syzygy`, réutilisant directement `EngineInstallerService` et `SyzygyInstallerService` pour installer, tester en UCI et enregistrer les moteurs dans `data/engines.json`.
+- **Bootstrap brownfield `specs/` (2026-12-10, en attente de validation)** : cartographie complète en lecture seule (`@investigator`) et rédaction de 8 fichiers de spécifications concis (`48–70` lignes chacun) sans aucune modification de `src/` ni `tests/` : `00-architecture.md`, `01-moteurs-uci-et-installeurs.md`, `02-personnalites.md`, `03-partie-et-competition.md`, `04-analyse-intuition-et-coach.md`, `05-bases-mats-et-problemes.md`, `06-apprendre-et-srs.md`, `07-plateau-2d-3d-et-themes.md`.
 - **Pack D — Calcul Pur sans Bouger les Pièces & Tablebases Syzygy 3–5 Pièces** (`plan/2026-12-09/pack-d-calcul-pur-et-syzygy.md` TERMINÉ) :
   - **Atelier `Apprendre → Calcul` & Coups candidats de Kotov** (`blindCalculation.ts`, `useBlindCalculation.ts`, `BlindCalculationPanel.tsx`, `web/tests/blindCalculation.test.ts`) : sélection préalable de 2 à 3 coups candidats, saisie d'une variante complète de 3 ou 4 demi-coups **sur échiquier figé** (flèches numérotées `#1..#4`, clic plateau ou saisie/sélection SAN par pièce), validation Stockfish `MultiPV 2` pli par pli détectant le *hope chess* (défense adverse imaginée trop faible), 12 études curatées + tirage `.si5` + import de la partie en cours.
   - **Installeur & configurateur local Syzygy 3–4–5 pièces** (`syzygyInstaller.ts`, `syzygyRoutes.ts`, `engineCatalog.ts`, `EngineInstallerTab.tsx`, `server/tests/syzygyInstaller.test.ts`) : téléchargement HTTPS sur liste blanche Lichess (`tablebase.lichess.ovh`) avec reprise incrémentale (Pack 3–4 pièces = 35 tables / 70 fichiers ~6,8 Mo ; Pack 5 pièces = 110 tables / 220 fichiers ~939 Mo), liaison d'un dossier local existant et auto-configuration non destructive de `SyzygyPath` sur Stockfish.
@@ -128,6 +133,29 @@ Aucun (Packs A, B, C et D + 16 Personnalités Extrêmes terminés).
 - Le chargement d'un fichier `.csv.zst` repose sur `/usr/bin/zstd` (présent sur cette machine).
 - Rodent IV/V et Stockfish configurés dans `data/engines.json` (`/home/chabert/Games/Chess/...`) sont hors bac à sable.
 - Les shaders gemmes (`Morph Ruby`, `Morph Night Oath`) nécessitent WebGL2 avec `HalfFloatType`.
+- **Zones d'ombre & incohérences détectées lors du bootstrap `specs/`** :
+  - **Backend HTTP & Sécurité** :
+    - Route dupliquée `POST /api/profile/duel` (`server/src/routes/apiRouter.ts:330` et `:423`, la seconde est du code mort).
+    - `POST /api/engines/:id/inspect` (`apiRouter.ts:179`) est `async` sans `try/catch(next)` sous Express 4 (risque d'`UnhandledPromiseRejection`).
+    - Validation asymétrique `POST /api/engines` vs `PATCH /api/engines/:id` (`POST` ne filtre pas `dialect` via `VALID_DIALECTS` ; `EngineStore.update` ne re-valide pas `args` contre `[\r\n\0]`).
+    - Validation `opponentElo` non bornée sur `POST /api/competition/result` (`apiRouter.ts:297`).
+    - `bookPath` sur `engine.start` (`engineOrchestrator.ts:206`) vérifie uniquement `/[\r\n\0]/` sans contrôle d'extension `.bin` ni d'existence fichier.
+    - Aucun contrôle d'intégrité SHA-256 sur les téléchargements moteurs/poids/Syzygy ; `RODENT4_ASSETS_URL` reste téléchargé en HTTP clair (`engineCatalog.ts:17`).
+    - Écriture disque non atomique (`fs.writeFileSync` direct) dans `profileStore.ts`, `puzzleStore.ts` et `gameDbStore.ts` (contrairement à `srsStore.ts` qui utilise `.tmp` + `renameSync`).
+  - **Moteurs UCI & WebSocket** :
+    - Fuite potentielle de listeners `exit` dans `UciEngineProcess.waitFor` (`uciProcess.ts:89-95`, jamais retirés à la résolution).
+    - `stderr` des moteurs UCI silencieusement ignoré (`uciProcess.ts:43`), masquant les erreurs système (ex. librairie ROCm/OpenCL manquante sur Lc0).
+    - Ordre de bascule Lc0 OpenCL → BLAS pour Transformer (`engineOrchestrator.ts:193-205`) exécuté *avant* `applyKnownOptions(msg.options, true)` (`:218`).
+    - Syzygy (`/api/engines/syzygy/*`) n'expose pas de flux SSE (polling `/status` uniquement) et `wireEnginesToDir` ignore les moteurs non-Stockfish sans `SyzygyPath` préexistant.
+  - **Domaines Métier, Bornes & Documentation** :
+    - Bornes Elo divergentes : `ELO_MAX = 2900` (`shared/src/competition.ts:71`), `computeEloUpdate` plafonne à `3000` (`:85`), repli `matchmaker.ts:48` à `2800`, `PERSONALITY_LEAGUES` affiche `2400–2860` alors que les profils officiels montent à `3000` (R5) et `3200` (Leela T3).
+    - Contraintes Compétition / Adversaire Mystère appliquées uniquement côté frontend (`App.tsx`) ; le backend ne fait qu'enregistrer le champ `mode`.
+    - `README.md` obsolète (annonce 88 personnalités au lieu de 160) et commentaires de comptage obsolètes dans `maiaPersonalities.ts:28` (annonce 9 au lieu de 11) et `extremePersonalities.ts:15` (annonce 4 R4 au lieu de 8).
+  - **Frontend** :
+    - Monolithe `web/src/App.tsx` (2 019 lignes) et 7 hooks instanciant chacun leur propre `new WsClient()` (jusqu'à 3 sockets simultanés en Mode Coach).
+    - Duplications : `pickAnalystEngineId` (8 occurrences), calcul d'attaquants sur grille (`tacticalThreats.ts` et `intuitionAssist.ts` vs `chess.attackers`), et fetch redondant `api.listEngines()` dans `useGameViewer.ts:59`.
+    - Seuils de classification divergents entre Coach (`coachAnalysis.ts:87-90`) et Bilan/SRS (`srsExtractor.ts:121` vs `:234` pour `inaccuracy`).
+    - Préfixe `localStorage` incohérent (`rcg.sound.muted` dans `moveSound.ts:8` vs `mychess.*` partout ailleurs), code mort apparent (`random`/`drawRandom`/`startRandomGame` dans `useChessApp.ts:583-608`), et `inCheck: false` forcé lors du rejeu Calcul à l'aveugle (`useBlindCalculation.ts:420`).
 
 ## 6. Prochaine Action Immédiate
-En attente des prochaines instructions utilisateur (les 4 Packs d'apprentissage A, B, C, D ainsi que les 16 Personnalités Extrêmes sont en place et vérifiés).
+Attendre la validation utilisateur sur les fichiers `specs/` ; une fois validés, concevoir et créer un script/fichier permettant d'installer facilement l'application sur une autre machine (profils CPU only, ROCm, etc.).

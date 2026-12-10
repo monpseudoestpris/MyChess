@@ -29,6 +29,8 @@ export interface FsListResult {
 }
 
 export const api = {
+  authStatus: () => req<{ pinRequired: boolean; authenticated: boolean }>('GET', '/auth/status'),
+  authUnlock: (pin: string) => req<{ ok: boolean }>('POST', '/auth/unlock', { pin }),
   listEngines: () => req<EngineConfig[]>('GET', '/engines'),
   detectStockfish: () => req<{ found: boolean; engine?: EngineConfig }>('POST', '/engines/detect-stockfish', {}),
   probeLc0: () => req<Lc0ProbeResult>('GET', '/engines/lc0/probe'),
