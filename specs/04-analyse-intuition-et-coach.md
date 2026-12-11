@@ -44,7 +44,18 @@
 - **Classification Coach** : `best` (`played === bestMove`), `blunder` (`allowedMate || winLoss >= 20 || cpLoss >= 250`), `mistake` (`winLoss >= 10 || cpLoss >= 120`), `inaccuracy` (`winLoss >= 5 || cpLoss >= 55`), `excellent` (`winLoss <= 1.5 && cpLoss <= 20`), sinon `good`.
 - **Pause pédagogique** : si `pauseOnMistake` est actif, tout verdict `inaccuracy` / `mistake` / `blunder` met la partie en pause avec choix **Reprendre mon coup** ou **Continuer**, et bouton d'ajout 1-clic vers les révisions SRS.
 
-## 5. Critères d'Acceptation Vérifiables
+## 5. Prof d'Échecs IA Optionnel (Google Vertex AI)
+
+- **Activation & hors ligne (`server/src/ai/`, `/api/ai/*`)** : supporte **ADC** (`gcloud` / compte de service + `project` + `location`) et **Clé API Vertex** (variables d'environnement prioritaires sur `data/ai.json` en `0600`). Clé jamais renvoyée en clair par HTTP. Si non configuré, désactivé ou hors ligne, aucun appel réseau automatique n'est déclenché et les contrôles UI se masquent/désactivent proprement.
+- **Modèles, voix & limites** : défaut `gemini-4-hydrogen` (`gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash` ou ID libre), synthèse vocale **Google Cloud Text-to-Speech** (`POST /api/ai/speak`, voix masculine sérieuse `fr-FR-Chirp3-HD-Charon` par défaut, ou `fr-FR-Chirp3-HD-Orus`, `fr-FR-Studio-D`, `fr-FR-Neural2-G`, timeout `15 s`, max `1200` caractères, lecture auto `mychess.aiAutoSpeak.v1` + bouton Écouter/Stop), anti-flood `20 req / 60 s`, max `1` commentaire en direct concurrent, max `12` messages de discussion (`1000` caractères/message), rendu texte React pur (zéro `dangerouslySetInnerHTML`).
+- **5 surfaces pédagogiques guidées par les faits Stockfish** (strictement coupées en **Compétition FIDE**) :
+  1. **Mode Coach** (`CoachModePanel.tsx`) : explication en français du coup joué, des risques et du meilleur plan.
+  2. **Commentaires en direct** (`AiLiveCommentaryBar.tsx`, `mychess.aiLiveCommentary.v1`, défaut OFF) : commentaire court (1–2 phrases) en Partie libre, avec annulation `AbortController` dès qu'un nouveau coup est joué.
+  3. **Bilan Stockfish** (`GameReviewPanel.tsx`) : synthèse pédagogique globale de la partie + explication à la demande sur le pli sélectionné.
+  4. **Discussion contextuelle** (`AiChatDrawer.tsx`) : tchat sur la position courante avec questions rapides et saisie libre.
+  5. **Problèmes & Révisions SRS** (`PuzzlePanel.tsx`, `SrsReviewPanel.tsx`) : indice pédagogique anti-spoiler (interdiction de révéler le coup gagnant ni sa case d'arrivée).
+
+## 6. Critères d'Acceptation Vérifiables
 
 - L'annulation d'un bilan en cours arrête le processus Stockfish immédiatement sans bloquer les autres commandes WS.
 - Le relâchement de `Alt` ou la perte de focus (`blur`/`visibilitychange`) retire immédiatement le calque Scan visuel.

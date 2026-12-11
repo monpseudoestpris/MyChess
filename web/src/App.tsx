@@ -34,6 +34,10 @@ import { MoveConfirmOverlay } from './components/game/MoveConfirmOverlay';
 import { GameResultModal } from './components/game/GameResultModal';
 import { PgnFenModal } from './components/game/PgnFenModal';
 import { SettingsModal, loadOpeningPrefs, saveOpeningPrefs, type AppOpeningPrefs } from './components/settings/SettingsModal';
+import { AiLiveCommentaryBar } from './components/ai/AiLiveCommentaryBar';
+import { AiChatDrawer } from './components/ai/AiChatDrawer';
+import { useAiCoach } from './state/useAiCoach';
+import { buildEnrichedAiPositionContext } from './domain/aiPositionContext';
 import { UciConsoleDrawer } from './components/game/UciConsoleDrawer';
 import { PersonalityGalleryView } from './components/personality/PersonalityGalleryView';
 import { PersonalityCardModal } from './components/personality/PersonalityCardModal';
@@ -124,6 +128,8 @@ export function App() {
   const [showEngines, setShowEngines] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPgn, setShowPgn] = useState(false);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
+  const ai = useAiCoach();
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [dismissedResultKey, setDismissedResultKey] = useState<string | null>(null);
   const [srsNotice, setSrsNotice] = useState<{ forKey: string; text: string } | null>(null);
@@ -487,6 +493,71 @@ export function App() {
             : inViewer
               ? vLastMove
               : gameLastMove;
+  const lastLiveFenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (activeCompetition) {
+      setAiChatOpen(false);
+      ai.clearLiveCommentary();
+      lastLiveFenRef.current = null;
+      return;
+    }
+    if (view !== 'game' || !ai.isAvailable || !ai.liveCommentaryEnabled) return;
+    if (game.moves.length === 0) {
+      ai.clearLiveCommentary();
+      lastLiveFenRef.current = null;
+      return;
+    }
+    if (game.ply !== game.moves.length) return;
+    const currentFen = fenAt(game);
+    if (lastLiveFenRef.current === currentFen) return;
+    lastLiveFenRef.current = currentFen;
+    const lastMoveObj = game.moves[game.moves.length - 1];
+    if (!lastMoveObj) return;
+    const fenBefore = fenAt(game, game.moves.length - 1);
+    ai.requestLiveCommentary(
+      buildEnrichedAiPositionContext({
+        fen: currentFen,
+        fenBefore,
+        sideToMove: turnAt(game),
+        playerColor: app.humanSide ?? undefined,
+        moveNumber: Math.ceil(game.moves.length / 2),
+        playedSan: lastMoveObj.san,
+        openingName: currentOpening?.name,
+        openingEco: currentOpening?.eco,
+        recentMovesSan: game.moves.slice(-10).map((m) => m.san),
+        currentEval: intuition.currentEval,
+        previousEval: intuition.previousEval,
+        fallbackEval: app.evalView,
+        sharpness: intuition.sharpness,
+        opponentSlip: intuition.opponentSlip,
+      }),
+    );
+  }, [
+    activeCompetition,
+    view,
+    ai.isAvailable,
+    ai.liveCommentaryEnabled,
+    game,
+    app.humanSide,
+    app.evalView,
+    currentOpening,
+    intuition.engineId,
+    intuition.probing,
+    intuition.currentEval,
+    intuition.previousEval,
+    intuition.sharpness,
+    intuition.opponentSlip,
+    ai.requestLiveCommentary,
+    ai.clearLiveCommentary,
+  ]);
+
+  const aiAllowedHere =
+    ai.isAvailable &&
+    !activeCompetition &&
+    !inPuzzles &&
+    !inMates &&
+    !(inLearn && learnTab === 'srs');
+
   const checkSquare = inPuzzles
     ? (pBoard?.status.inCheck ? findKingSquare(fen, turn) : null)
     : inOpenings
@@ -1064,6 +1135,22 @@ export function App() {
           </main>
 
           <aside className="right">
+            {aiAllowedHere && (
+              <AiLiveCommentaryBar
+                available={ai.isAvailable}
+                voiceAvailable={ai.voiceAvailable}
+                liveEnabled={ai.liveCommentaryEnabled}
+                onToggleLive={ai.setLiveCommentaryEnabled}
+                autoSpeakEnabled={ai.autoSpeakEnabled}
+                onToggleAutoSpeak={ai.setAutoSpeakEnabled}
+                commentary={ai.liveCommentary}
+                speaking={ai.speaking}
+                onSpeak={ai.speakText}
+                onStopSpeaking={ai.stopSpeaking}
+                onOpenChat={() => setAiChatOpen(true)}
+                showLiveToggle={view === 'game' && !activeCompetition}
+              />
+            )}
             {view === 'game' ? (
               <>
                 <div className="right-tabs">
@@ -1222,6 +1309,13 @@ export function App() {
                         setView('learn');
                         setLearnTab('srs');
                       }}
+                      aiAvailable={ai.isAvailable && !activeCompetition}
+                      aiVoiceAvailable={ai.voiceAvailable && !activeCompetition}
+                      aiAutoSpeak={ai.autoSpeakEnabled}
+                      aiSpeaking={ai.speaking}
+                      onSpeakAi={ai.speakText}
+                      onStopAiSpeaking={ai.stopSpeaking}
+                      onAskAiCoach={ai.askCoach}
                     />
                     {game.moves.length > 0 && (
                       <MoveHistoryPanel
@@ -1436,6 +1530,13 @@ export function App() {
                         void learn.srs.actions.addCards([coachSrsCandidate]);
                       }
                     }}
+                    aiAvailable={ai.isAvailable}
+                    aiVoiceAvailable={ai.voiceAvailable}
+                    aiAutoSpeak={ai.autoSpeakEnabled}
+                    aiSpeaking={ai.speaking}
+                    onSpeakAi={ai.speakText}
+                    onStopAiSpeaking={ai.stopSpeaking}
+                    onAskAiCoach={ai.askCoach}
                   />
                 ) : learnTab === 'srs' ? (
                   <SrsReviewPanel
@@ -1470,6 +1571,13 @@ export function App() {
                       setView('game');
                       setGameTab('review');
                     }}
+                    aiAvailable={ai.isAvailable}
+                    aiVoiceAvailable={ai.voiceAvailable}
+                    aiAutoSpeak={ai.autoSpeakEnabled}
+                    aiSpeaking={ai.speaking}
+                    onSpeakAi={ai.speakText}
+                    onStopAiSpeaking={ai.stopSpeaking}
+                    onAskAiCoach={ai.askCoach}
                   />
                 ) : learnTab === 'tabiyas' ? (
                   <TabiyaSparringPanel
@@ -1902,6 +2010,13 @@ export function App() {
                       setGameTab('moves');
                     }
                   }}
+                  aiAvailable={ai.isAvailable}
+                  aiVoiceAvailable={ai.voiceAvailable}
+                  aiAutoSpeak={ai.autoSpeakEnabled}
+                  aiSpeaking={ai.speaking}
+                  onSpeakAi={ai.speakText}
+                  onStopAiSpeaking={ai.stopSpeaking}
+                  onAskAiCoach={ai.askCoach}
                 />
                 {puzzles.session && (
                   <MoveHistoryPanel
@@ -1984,9 +2099,45 @@ export function App() {
           hasAdvisorEngine={Boolean(app.advisorEngineId)}
           onSaveBooksDir={app.updateBooksDir}
           onRefreshBooks={app.refreshBooks}
+          aiStatus={ai.status}
+          onSaveAiConfig={ai.saveConfig}
+          onTestAiConnection={ai.testConnection}
+          onTestAiVoice={() =>
+            ai.speakText(
+              'Bonjour. Je suis votre professeur d’échecs. Contrôlez le centre et veillez à la sécurité de votre roi.',
+              'settings-test',
+            )
+          }
           onClose={() => setShowSettings(false)}
         />
       )}
+      <AiChatDrawer
+        open={aiChatOpen && aiAllowedHere}
+        available={aiAllowedHere}
+        voiceAvailable={ai.voiceAvailable && aiAllowedHere}
+        autoSpeak={ai.autoSpeakEnabled}
+        speaking={ai.speaking}
+        onSpeak={ai.speakText}
+        onStopSpeaking={ai.stopSpeaking}
+        model={ai.status.model}
+        context={buildEnrichedAiPositionContext({
+          fen,
+          fenBefore: view === 'game' && game.ply > 0 ? fenAt(game, game.ply - 1) : undefined,
+          sideToMove: turn,
+          playerColor: app.humanSide ?? undefined,
+          playedSan: view === 'game' && game.ply > 0 ? game.moves[game.ply - 1]?.san : undefined,
+          openingName: currentOpening?.name,
+          openingEco: currentOpening?.eco,
+          recentMovesSan: view === 'game' ? game.moves.slice(Math.max(0, game.ply - 10), game.ply).map((m) => m.san) : undefined,
+          currentEval: intuition.currentEval,
+          previousEval: intuition.previousEval,
+          fallbackEval: effectiveEvalView,
+          sharpness: intuition.sharpness,
+          opponentSlip: intuition.opponentSlip,
+        })}
+        onSend={ai.sendChat}
+        onClose={() => setAiChatOpen(false)}
+      />
       {showPgn && (
         <PgnFenModal
           game={game}

@@ -436,6 +436,8 @@ export function useIntuitionAssist(ctx: IntuitionContextInput) {
     engineId,
     isHumanTurn,
     probing: Boolean(activeProbe?.loading),
+    currentEval: activeProbe?.curEval ?? null,
+    previousEval: activeProbe?.prevEval ?? null,
     sharpness,
     opponentSlip,
     hintLevel,

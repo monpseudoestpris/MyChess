@@ -5,11 +5,13 @@ import type {
   PuzzleFilter, PuzzleProgress, PuzzleResultInput, PuzzleResultResponse, PuzzleStatusResponse,
   ServerMessage, SrsCard, SrsCardInput, SrsReviewGrade, SrsStatusResponse, StartEngineInstallRequest, StartSyzygyInstallRequest, SyzygyStatusSnapshot, UciIdentity, UciOption,
   GameWeaknessSampleInput,
+  AiChatRequest, AiChatResponse, AiCoachRequest, AiCoachResponse, AiConfigPatch, AiSpeakRequest, AiSpeakResponse, AiStatusResponse, AiTestResponse,
 } from '@rcg/shared';
 
-async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function req<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api${url}`, {
     method,
+    ...(signal ? { signal } : {}),
     ...(body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
   if (!res.ok) {
@@ -136,6 +138,12 @@ export const api = {
     req<SrsStatusResponse>('DELETE', `/srs/cards/${encodeURIComponent(cardId)}`),
   recordSrsWeaknessSample: (sample: GameWeaknessSampleInput) =>
     req<SrsStatusResponse>('POST', '/srs/weakness-sample', { sample }),
+  getAiStatus: () => req<AiStatusResponse>('GET', '/ai/status'),
+  updateAiConfig: (patch: AiConfigPatch) => req<AiStatusResponse>('PATCH', '/ai/config', patch),
+  testAiConnection: () => req<AiTestResponse>('POST', '/ai/test', {}),
+  askAiCoach: (body: AiCoachRequest, signal?: AbortSignal) => req<AiCoachResponse>('POST', '/ai/coach', body, signal),
+  chatAiCoach: (body: AiChatRequest, signal?: AbortSignal) => req<AiChatResponse>('POST', '/ai/chat', body, signal),
+  speakAiText: (body: AiSpeakRequest, signal?: AbortSignal) => req<AiSpeakResponse>('POST', '/ai/speak', body, signal),
 };
 
 type Listener = (m: ServerMessage) => void;
@@ -144,6 +152,7 @@ type Listener = (m: ServerMessage) => void;
 export class WsClient {
   private ws: WebSocket | null = null;
   private listeners = new Set<Listener>();
+  private disconnectListeners = new Set<() => void>();
   private queue: string[] = [];
   private retry = 0;
   private closed = false;
@@ -157,6 +166,7 @@ export class WsClient {
       try { const m = JSON.parse(String(e.data)) as ServerMessage; for (const l of this.listeners) l(m); } catch { /* message invalide ignoré */ }
     };
     ws.onclose = () => {
+      for (const l of this.disconnectListeners) l();
       if (this.closed) return;
       setTimeout(() => this.connect(), Math.min(5000, 300 * 2 ** this.retry++));
     };
@@ -171,6 +181,11 @@ export class WsClient {
   subscribe(l: Listener): () => void {
     this.listeners.add(l);
     return () => { this.listeners.delete(l); };
+  }
+
+  onDisconnect(l: () => void): () => void {
+    this.disconnectListeners.add(l);
+    return () => { this.disconnectListeners.delete(l); };
   }
 
   close(): void { this.closed = true; this.ws?.close(); }

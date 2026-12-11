@@ -278,6 +278,14 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
     void Promise.allSettled([api.detectStockfish(), api.detectLc0()]).finally(() => { void refreshEngines(); });
     void api.listOfficialPersonalities().then(setOfficialPersonalities).catch(() => setOfficialPersonalities([]));
     void refreshBooks();
+    const offDisconnect = ws.onDisconnect(() => {
+      advisorStartedIdRef.current = null;
+      advisorPendingGoRef.current = null;
+      analyzerStartedIdRef.current = null;
+      readyRef.current = new Set();
+      setReady(new Set());
+      setAdvisorLoading(false);
+    });
     const off = ws.subscribe((m: ServerMessage) => {
       switch (m.type) {
         case 'engine.ready':
@@ -307,6 +315,7 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
           if (m.role === 'analyzer') analyzerStartedIdRef.current = null;
           if (m.role === 'advisor') {
             const req = advisorReqRef.current;
+            advisorStartedIdRef.current = null;
             advisorPendingGoRef.current = null;
             advisorReqRef.current = null;
             setAdvisorLoading(false);
@@ -314,6 +323,12 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
               clearMoveCheckPending();
               if (fenAt(gameRef.current) === req.fenBefore) commitMove(req.uci);
             }
+          }
+          {
+            const nextReady = new Set(readyRef.current);
+            nextReady.delete(m.role);
+            readyRef.current = nextReady;
+            setReady(nextReady);
           }
           setError(`${m.role}: ${m.message}`);
           break;
@@ -435,6 +450,7 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
     return () => {
       if (checkTimeoutRef.current !== null) clearTimeout(checkTimeoutRef.current);
       off();
+      offDisconnect();
       ws.close();
     };
   }, [ws, refreshEngines, refreshBooks, commitMove, cachePreEval, clearMoveCheckPending]);

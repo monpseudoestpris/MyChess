@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { OpeningBooksConfig } from '@rcg/shared';
+import type { AiConfigPatch, AiStatusResponse, AiTestResponse, OpeningBooksConfig } from '@rcg/shared';
 import { PathPickerInput } from '../ui/FilePickerModal';
 import { Icon } from '../ui/Icon';
+import { AiSettingsSection } from './AiSettingsSection';
 
 export interface AppOpeningPrefs {
   /** Afficher les flèches de variantes d'ouvertures sur le plateau 2D/3D */
@@ -52,12 +53,16 @@ interface Props {
   hasAdvisorEngine: boolean;
   onSaveBooksDir: (dir: string | null) => Promise<OpeningBooksConfig>;
   onRefreshBooks: () => Promise<void>;
+  aiStatus?: AiStatusResponse;
+  onSaveAiConfig?: (patch: AiConfigPatch) => Promise<AiStatusResponse>;
+  onTestAiConnection?: () => Promise<AiTestResponse>;
+  onTestAiVoice?: () => Promise<void>;
   onClose: () => void;
 }
 
 export function SettingsModal({
   booksConfig, prefs, onPrefsChange, showArrows, onShowArrowsChange, moveCheckEnabled, onMoveCheckChange, hasAdvisorEngine,
-  onSaveBooksDir, onRefreshBooks, onClose,
+  onSaveBooksDir, onRefreshBooks, aiStatus, onSaveAiConfig, onTestAiConnection, onTestAiVoice, onClose,
 }: Props) {
   const [dirInput, setDirInput] = useState(booksConfig.dir ?? '');
   const [busy, setBusy] = useState(false);
@@ -230,6 +235,15 @@ export function SettingsModal({
             </span>
           </label>
         </section>
+
+        {aiStatus && onSaveAiConfig && onTestAiConnection && (
+          <AiSettingsSection
+            status={aiStatus}
+            onSave={onSaveAiConfig}
+            onTest={onTestAiConnection}
+            onTestVoice={onTestAiVoice}
+          />
+        )}
 
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button type="button" onClick={onClose}>Fermer</button>

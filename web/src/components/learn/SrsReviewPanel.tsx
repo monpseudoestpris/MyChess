@@ -1,6 +1,8 @@
 import {
   GAME_PHASE_LABELS,
   MISTAKE_NATURE_LABELS,
+  type AiCoachRequest,
+  type AiCoachResponse,
   type MistakeNature,
   type SrsCard,
   type WeaknessDashboardReport,
@@ -13,6 +15,8 @@ import type {
   SrsStageStatus,
   SrsSubView,
 } from '../../state/useSrsTrainer';
+import { AiTutorCard } from '../ai/AiTutorCard';
+import type { AiSpeakingState } from '../../state/useAiCoach';
 import { Icon } from '../ui/Icon';
 import styles from './LearnHub.module.css';
 
@@ -45,6 +49,13 @@ interface Props {
   onDismissError: () => void;
   onGoToCoach: () => void;
   onGoToReview: () => void;
+  aiAvailable?: boolean;
+  aiVoiceAvailable?: boolean;
+  aiAutoSpeak?: boolean;
+  aiSpeaking?: AiSpeakingState;
+  onSpeakAi?: (text: string, sourceId: string) => void | Promise<void>;
+  onStopAiSpeaking?: () => void;
+  onAskAiCoach?: (req: AiCoachRequest, signal?: AbortSignal) => Promise<AiCoachResponse>;
 }
 
 function natureBadgeClass(nature: MistakeNature): string {
@@ -396,6 +407,35 @@ export function SrsReviewPanel(p: Props) {
                     </span>
                   )}
                 </div>
+              )}
+
+              {p.stageStatus === 'playing' && p.aiAvailable && p.onAskAiCoach && (
+                <AiTutorCard
+                  available={p.aiAvailable}
+                  contextKey={`srs-hint-${card.id}-${p.stage}`}
+                  title="Indice Prof IA (sans spoiler)"
+                  buttonLabel="Indice pédagogique (IA)"
+                  compact
+                  onAsk={p.onAskAiCoach}
+                  voiceAvailable={p.aiVoiceAvailable}
+                  autoSpeak={p.aiAutoSpeak}
+                  speaking={p.aiSpeaking}
+                  onSpeak={p.onSpeakAi}
+                  onStopSpeaking={p.onStopAiSpeaking}
+                  buildRequest={() => ({
+                    kind: 'hint',
+                    context: {
+                      fen: p.stage === 'fix' ? card.fenBefore : card.fenAfterMistake,
+                      playerColor: p.stage === 'fix' ? card.playerColor : card.playerColor === 'w' ? 'b' : 'w',
+                      phase: card.phase,
+                      openingName: card.openingName,
+                      openingEco: card.openingEco,
+                      playedSan: p.stage === 'punish' ? card.mistakeSan : undefined,
+                      hiddenSolutionSan: p.stage === 'fix' ? card.bestMoveSan : card.punishmentSan,
+                      hintLevel: p.hintLevel >= 1 ? 2 : 1,
+                    },
+                  })}
+                />
               )}
 
               <div className={styles.actionBar}>

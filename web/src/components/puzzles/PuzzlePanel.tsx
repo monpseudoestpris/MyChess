@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import {
   formatPuzzleTheme,
+  type AiCoachRequest,
+  type AiCoachResponse,
   type EloUpdateResult,
   type PuzzleDatasetStatus,
   type PuzzleProgress,
 } from '@rcg/shared';
 import type { PuzzleSessionState } from '../../domain/puzzleSession';
+import { fenAt } from '../../domain/chessGame';
 import type { PuzzleFilterState } from '../../state/usePuzzleMode';
+import type { AiSpeakingState } from '../../state/useAiCoach';
+import { AiTutorCard } from '../ai/AiTutorCard';
 import { PathPickerInput } from '../ui/FilePickerModal';
 import { Icon } from '../ui/Icon';
 
@@ -30,6 +35,13 @@ interface Props {
   onRetry: () => void;
   onResetStats: () => void;
   onAnalyzeFen: (fen: string) => void;
+  aiAvailable?: boolean;
+  aiVoiceAvailable?: boolean;
+  aiAutoSpeak?: boolean;
+  aiSpeaking?: AiSpeakingState;
+  onSpeakAi?: (text: string, sourceId: string) => void | Promise<void>;
+  onStopAiSpeaking?: () => void;
+  onAskAiCoach?: (req: AiCoachRequest, signal?: AbortSignal) => Promise<AiCoachResponse>;
 }
 
 function formatBytes(bytes?: number): string {
@@ -297,6 +309,38 @@ export function PuzzlePanel(p: Props) {
                   </>
                 )}
               </div>
+
+              {canHint && p.aiAvailable && p.onAskAiCoach && (
+                <div style={{ marginTop: 10 }}>
+                  <AiTutorCard
+                    available={p.aiAvailable}
+                    contextKey={`puzzle-hint-${p.session.puzzle.id}-${p.session.moveIndex}`}
+                    title="Indice Prof IA (sans spoiler)"
+                    buttonLabel="Indice pédagogique (IA)"
+                    compact
+                    onAsk={p.onAskAiCoach}
+                    voiceAvailable={p.aiVoiceAvailable}
+                    autoSpeak={p.aiAutoSpeak}
+                    speaking={p.aiSpeaking}
+                    onSpeak={p.onSpeakAi}
+                    onStopSpeaking={p.onStopAiSpeaking}
+                    buildRequest={() => {
+                      const s = p.session!;
+                      return {
+                        kind: 'hint',
+                        context: {
+                          fen: fenAt(s.game),
+                          sideToMove: s.playerColor,
+                          playerColor: s.playerColor,
+                          puzzleThemes: s.puzzle.themes.slice(0, 6),
+                          hiddenSolutionSan: s.puzzle.moves[s.moveIndex],
+                          hintLevel: s.hintLevel >= 1 ? 2 : 1,
+                        },
+                      };
+                    }}
+                  />
+                </div>
+              )}
 
               {isFinished && p.session.puzzle.themes.length > 0 && (
                 <div className="puzzle-themes" style={{ marginTop: 12 }}>

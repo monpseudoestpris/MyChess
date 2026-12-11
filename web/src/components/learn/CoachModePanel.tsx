@@ -1,10 +1,13 @@
-import type { EngineConfig, PieceColor } from '@rcg/shared';
+import { useState } from 'react';
+import type { AiCoachRequest, AiCoachResponse, EngineConfig, PieceColor } from '@rcg/shared';
 import type { GameState, GameStatus } from '../../domain/chessGame';
 import type { OpeningEntry } from '../../domain/openings';
 import type { CoachMoveFeedback, CoachVerdict } from '../../domain/learn/coachAnalysis';
 import type { CascadingHintLevel, CascadingHintOutput } from '../../domain/intuitionAssist';
 import type { CoachStrength } from '../../state/useCoachMode';
+import type { AiSpeakingState } from '../../state/useAiCoach';
 import type { PvPreviewRequest, PvPreviewState } from '../../state/usePvPreview';
+import { AiTutorCard } from '../ai/AiTutorCard';
 import { PvLinePlayer } from '../game/PvLinePlayer';
 import { Icon } from '../ui/Icon';
 import styles from './LearnHub.module.css';
@@ -48,6 +51,13 @@ interface Props {
   canSaveFeedbackToSrs?: boolean;
   feedbackSavedToSrs?: boolean;
   onSaveFeedbackToSrs?: () => void;
+  aiAvailable?: boolean;
+  aiVoiceAvailable?: boolean;
+  aiAutoSpeak?: boolean;
+  aiSpeaking?: AiSpeakingState;
+  onSpeakAi?: (text: string, sourceId: string) => void | Promise<void>;
+  onStopAiSpeaking?: () => void;
+  onAskAiCoach?: (req: AiCoachRequest, signal?: AbortSignal) => Promise<AiCoachResponse>;
 }
 
 const STRENGTH_OPTIONS: ReadonlyArray<{ id: CoachStrength; label: string }> = [
@@ -67,6 +77,7 @@ function badgeClassForVerdict(v: CoachVerdict): string {
 
 export function CoachModePanel(p: Props) {
   const fb = p.activeFeedback;
+  const [autoAiExplain, setAutoAiExplain] = useState(false);
 
   return (
     <section className={`panel ${styles.card}`}>
@@ -282,6 +293,56 @@ export function CoachModePanel(p: Props) {
           </div>
 
           <p className={styles.prose}>{fb.summary}</p>
+
+          {p.aiAvailable && p.onAskAiCoach && (
+            <>
+              <label className="check small" style={{ margin: '2px 0' }}>
+                <input
+                  type="checkbox"
+                  checked={autoAiExplain}
+                  onChange={(e) => setAutoAiExplain(e.target.checked)}
+                />
+                <span>Expliquer automatiquement en arrière-plan (Prof IA)</span>
+              </label>
+              <AiTutorCard
+                available={p.aiAvailable}
+                contextKey={`coach-${fb.ply}-${fb.fenAfter}`}
+                title="Explication du Prof IA"
+                buttonLabel="Expliquer ce coup (IA)"
+                compact
+                autoTrigger={autoAiExplain}
+                onAsk={p.onAskAiCoach}
+                voiceAvailable={p.aiVoiceAvailable}
+                autoSpeak={p.aiAutoSpeak}
+                speaking={p.aiSpeaking}
+                onSpeak={p.onSpeakAi}
+                onStopSpeaking={p.onStopAiSpeaking}
+                buildRequest={() => ({
+                  kind: 'explain-move',
+                  context: {
+                    fen: fb.fenAfter,
+                    fenBefore: fb.fenBefore,
+                    playerColor: p.playerColor,
+                    moveNumber: fb.moveNumber,
+                    playedSan: fb.playedSan,
+                    bestSan: fb.alternatives[0]?.san,
+                    classification: fb.verdictLabel,
+                    evalAfterText: fb.evalAfterText,
+                    cpLoss: fb.cpLoss,
+                    winLoss: fb.winLoss,
+                    openingName: fb.openingName ?? p.currentOpening?.name,
+                    openingEco: fb.openingEco ?? p.currentOpening?.eco,
+                    alternatives: fb.alternatives.slice(0, 3).map((a) => ({
+                      san: a.san,
+                      evalText: a.scoreText,
+                      pvSan: a.pvSan.slice(0, 6),
+                    })),
+                    dangers: fb.risks.slice(0, 4).map((r) => `${r.title} : ${r.detail}`),
+                  },
+                })}
+              />
+            </>
+          )}
 
           <div className={styles.metricGrid}>
             <div className={styles.metricCell}>

@@ -29,7 +29,7 @@ flowchart LR
 ```
 
 - **Persistance locale (`data/`)** :
-  - `engines.json` (`EngineStore`), `profile.json` (`ProfileStore`), `puzzles.json` (`PuzzleStore`), `books.json` (`BookStore`), `databases.json` (`GameDbStore`), `srs.json` (`SrsStore`, écriture atomique `.tmp` → `renameSync`).
+  - `engines.json` (`EngineStore`), `profile.json` (`ProfileStore`), `puzzles.json` (`PuzzleStore`), `books.json` (`BookStore`), `databases.json` (`GameDbStore`), `srs.json` (`SrsStore`, écriture atomique `.tmp` → `renameSync`), `ai.json` (`AiConfigStore`, optionnel, écriture atomique + `chmod 0600`).
   - `data/personalities/<dialect>/` (Atelier Sur-Mesure), `data/engines/<engineId>/` (binaires installés + poids `lc0/weights/`), `data/syzygy/` (tablebases `.rtbw`/`.rtbz`).
 - **Persistance client (`localStorage`)** : 20 clés de préférences UI et progression pédagogique (`mychess.*`, plus `rcg.sound.muted` pour le son).
 
@@ -54,6 +54,7 @@ flowchart LR
 - **Téléchargements sortants & anti-SSRF (`engineCatalog.ts`, `safeDownload.ts`)** :
   - Liste blanche stricte d'hôtes HTTPS (`api.github.com`, `github.com`, `raw.githubusercontent.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `codeload.github.com`, `storage.lczero.org`, `tablebase.lichess.ovh`) + 1 exception exacte HTTP/HTTPS (`www.pkoziol.cal24.pl/rodent/FinalRodent.7z`).
   - Redirections gérées en `redirect: 'manual'` avec re-validation à chaque saut (`MAX_REDIRECTS = 5`), refus d'identifiants URL et de ports hors `80`/`443`, écriture atomique `.part` → `renameSync`.
+  - **Client Vertex AI optionnel (`server/src/ai/`)** : canal HTTPS sortant vers Google Vertex AI (`@google/genai`) activé uniquement si configuré (ADC `gcloud` / compte de service ou clé API) et sollicité ; timeouts explicites (`10 s` test / `15–25 s` requêtes) et anti-flood (`20 req / 60 s`).
 - **Bornes de taille & timeouts** :
   - HTTP JSON `300 KiB`, WS `64 KiB`, personnalité inline `32 KiB`, PGN enregistré `16 KiB`, ligne stdout UCI `256 KiB`, téléchargement `500 MiB`, JSON distant `5 MiB`, fichier Syzygy `32 MiB`.
   - Timeouts : handshake UCI `10 s` (`8 s` inspect/probe), `isReady` `10 s` (`30 s` Lc0), `quit` `1,5 s` SIGTERM / `3 s` SIGKILL, headers HTTP `20 s`, transfert `300 s`, compilation `ninja` Lc0 `900 s`.

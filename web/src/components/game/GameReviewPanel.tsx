@@ -5,6 +5,8 @@ import {
   MIN_REVIEW_MULTIPV,
   MIN_REVIEW_TIME_MS,
   REVIEW_TIME_PRESETS,
+  type AiCoachRequest,
+  type AiCoachResponse,
   type EngineConfig,
   type GameReviewReport,
   type MoveClassification,
@@ -15,11 +17,13 @@ import { fenAt, type GameState } from '../../domain/chessGame';
 import { buildPgnFilename, downloadPgnFile, formatAnnotatedPgn, type PgnMetadata } from '../../domain/pgnExport';
 import { analyzePositionDangers, type SideDanger } from '../../domain/tacticalThreats';
 import type { ReviewRunStatus } from '../../state/useGameReview';
+import type { AiSpeakingState } from '../../state/useAiCoach';
 import type { PvPreviewRequest, PvPreviewState } from '../../state/usePvPreview';
 import { formatScore } from '../board/EvalBar';
 import { Icon } from '../ui/Icon';
 import { EvalCurveChart } from './EvalCurveChart';
 import { PvLinePlayer } from './PvLinePlayer';
+import { AiTutorCard } from '../ai/AiTutorCard';
 import styles from './GameReviewPanel.module.css';
 
 interface Props {
@@ -52,6 +56,13 @@ interface Props {
   srsNotice?: string | null;
   onImportToSrs?: () => void;
   onOpenSrsHub?: () => void;
+  aiAvailable?: boolean;
+  aiVoiceAvailable?: boolean;
+  aiAutoSpeak?: boolean;
+  aiSpeaking?: AiSpeakingState;
+  onSpeakAi?: (text: string, sourceId: string) => void | Promise<void>;
+  onStopAiSpeaking?: () => void;
+  onAskAiCoach?: (req: AiCoachRequest, signal?: AbortSignal) => Promise<AiCoachResponse>;
 }
 
 type NavCategory = 'errors' | 'missed' | 'dangers';
@@ -419,6 +430,62 @@ export function GameReviewPanel(p: Props) {
                 {renderSideSummary(p.blackName, 'b', p.report.black)}
               </div>
 
+              {p.status === 'done' && p.aiAvailable && p.onAskAiCoach && (
+                <AiTutorCard
+                  available={p.aiAvailable}
+                  contextKey={`review-summary-${p.report.moves.length}-${p.report.white.accuracy}-${p.report.black.accuracy}`}
+                  title="Synthèse pédagogique du Prof IA"
+                  buttonLabel="Résumer la partie (IA)"
+                  onAsk={p.onAskAiCoach}
+                  voiceAvailable={p.aiVoiceAvailable}
+                  autoSpeak={p.aiAutoSpeak}
+                  speaking={p.aiSpeaking}
+                  onSpeak={p.onSpeakAi}
+                  onStopSpeaking={p.onStopAiSpeaking}
+                  buildRequest={() => {
+                    const rep = p.report!;
+                    const turning = rep.moves
+                      .filter(
+                        (m) =>
+                          m.classification === 'blunder' ||
+                          m.classification === 'mistake' ||
+                          Boolean(m.missedOpportunity),
+                      )
+                      .slice(0, 10)
+                      .map((m) => ({
+                        moveLabel: `${m.moveNumber}${m.side === 'w' ? '.' : '...'}`,
+                        playedSan: m.san,
+                        bestSan: m.bestMoveSan,
+                        classification: LABELS[m.classification],
+                        evalText: formatScore(m.evalAfter, m.evalAfterTurn),
+                        cpLoss: m.cpLoss,
+                      }));
+                    return {
+                      kind: 'review-summary',
+                      context: {
+                        whiteName: p.whiteName,
+                        blackName: p.blackName,
+                        result: p.pgnMetadata.result,
+                        openingName: p.pgnMetadata.opening,
+                        openingEco: p.pgnMetadata.eco,
+                        totalPlies: rep.moves.length,
+                        whiteAccuracy: rep.white.accuracy,
+                        blackAccuracy: rep.black.accuracy,
+                        whiteAcpl: rep.white.acpl,
+                        blackAcpl: rep.black.acpl,
+                        counts: {
+                          blunders: rep.white.counts.blunder + rep.black.counts.blunder,
+                          mistakes: rep.white.counts.mistake + rep.black.counts.mistake,
+                          inaccuracies: rep.white.counts.inaccuracy + rep.black.counts.inaccuracy,
+                          missedOpportunities: rep.white.missedOpportunities + rep.black.missedOpportunities,
+                        },
+                        turningPoints: turning,
+                      },
+                    };
+                  }}
+                />
+              )}
+
               {p.status === 'done' && p.onImportToSrs && (
                 <div
                   style={{
@@ -539,6 +606,44 @@ export function GameReviewPanel(p: Props) {
                     <span className="mono muted">−{(currentMove.cpLoss / 100).toFixed(2)} pions</span>
                   )}
                 </div>
+
+                {p.aiAvailable && p.onAskAiCoach && (
+                  <AiTutorCard
+                    available={p.aiAvailable}
+                    contextKey={`review-ply-${currentMove.ply}-${currentMove.san}`}
+                    title="Explication du coup (Prof IA)"
+                    buttonLabel="Expliquer ce coup (IA)"
+                    compact
+                    onAsk={p.onAskAiCoach}
+                    voiceAvailable={p.aiVoiceAvailable}
+                    autoSpeak={p.aiAutoSpeak}
+                    speaking={p.aiSpeaking}
+                    onSpeak={p.onSpeakAi}
+                    onStopSpeaking={p.onStopAiSpeaking}
+                    buildRequest={() => ({
+                      kind: 'explain-move',
+                      context: {
+                        fen: fenAt(p.game, currentMove.ply),
+                        fenBefore: fenAt(p.game, Math.max(0, currentMove.ply - 1)),
+                        playerColor: currentMove.side,
+                        moveNumber: currentMove.moveNumber,
+                        playedSan: currentMove.san,
+                        bestSan: currentMove.bestMoveSan,
+                        classification: LABELS[currentMove.classification],
+                        evalBeforeText: formatScore(currentMove.evalBefore, currentMove.evalBeforeTurn),
+                        evalAfterText: formatScore(currentMove.evalAfter, currentMove.evalAfterTurn),
+                        cpLoss: currentMove.cpLoss,
+                        winLoss: currentMove.winLoss,
+                        openingName: p.pgnMetadata.opening,
+                        openingEco: p.pgnMetadata.eco,
+                        alternatives: currentMove.candidateLines?.slice(0, 3).map((l) => ({
+                          san: l.pv[0] ?? '',
+                          evalText: formatScore(l.score, currentMove.evalBeforeTurn),
+                        })),
+                      },
+                    })}
+                  />
+                )}
               </>
             ) : (
               <div className="muted small">

@@ -10,3 +10,4 @@ export * from './databases';
 export * from './review';
 export * from './engineInstaller';
 export * from './srs';
+export * from './ai';

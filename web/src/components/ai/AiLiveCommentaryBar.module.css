@@ -1,0 +1,84 @@
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 110, 0.25);
+  background: rgba(212, 175, 110, 0.06);
+  flex-shrink: 0;
+}
+
+.brand {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent, #e5c481);
+  margin-right: auto;
+}
+
+.floatingToast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 45;
+  width: min(400px, calc(100vw - 32px));
+  max-height: 34dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(212, 175, 110, 0.42);
+  background: rgba(16, 19, 27, 0.92);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  pointer-events: auto;
+}
+
+.floatingHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.floatingTitle {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent, #e5c481);
+  margin-right: auto;
+}
+
+.floatingBody {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-y: auto;
+  word-break: break-word;
+}
+
+.moveTag {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(212, 175, 110, 0.18);
+  color: var(--accent, #e5c481);
+  flex-shrink: 0;
+}
+
+.text {
+  color: var(--text);
+}
+
+.muted {
+  color: var(--muted);
+  font-style: italic;
+  font-size: 0.82rem;
+}
+
+.error {
+  color: #f38b82;
+  font-size: 0.82rem;
+}

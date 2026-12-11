@@ -15,6 +15,9 @@ import { createDatabaseRouter } from './databaseRoutes';
 import { createEngineInstallRouter } from './engineInstallRoutes';
 import { createSyzygyRouter } from './syzygyRoutes';
 import { createSrsRouter } from './srsRoutes';
+import { createAiRouter } from './aiRoutes';
+import { AiConfigStore, detectGcloudDefaultProject } from '../ai/aiConfigStore';
+import { AiCoachService } from '../ai/aiCoachService';
 import { EngineInstallerService } from '../engines/engineInstaller';
 import { SyzygyInstallerService } from '../engines/syzygyInstaller';
 import { probeAndDetectLc0 } from '../engines/lc0Probe';
@@ -107,6 +110,13 @@ export function createApiRouter(
   syzygyInstaller: SyzygyInstallerService = new SyzygyInstallerService(
     store,
     path.join(path.dirname(appPersonalitiesDir), 'syzygy'),
+  ),
+  aiCoachService: AiCoachService = new AiCoachService(
+    new AiConfigStore(
+      path.join(path.dirname(appPersonalitiesDir), 'ai.json'),
+      (Reflect.get(process, 'env') as Record<string, string | undefined> | undefined) ?? {},
+      detectGcloudDefaultProject,
+    ),
   ),
 ): Router {
   const r = express.Router();
@@ -472,6 +482,7 @@ export function createApiRouter(
 
   r.use('/databases', createDatabaseRouter(gameDbService, gameDbStore));
   r.use('/srs', createSrsRouter(srsStore));
+  r.use('/ai', createAiRouter(aiCoachService));
 
   r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = err instanceof Error ? err.message : 'Erreur';
