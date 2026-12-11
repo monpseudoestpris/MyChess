@@ -91,4 +91,40 @@ describe('safeDownload', () => {
     });
     expect(data.tag_name).toBe('sf_17');
   });
+
+  it('ne fuit pas d’écouteurs error sur WriteStream lors de nombreux blocs avec backpressure', async () => {
+    const dir = makeTmpDir();
+    const dest = path.join(dir, 'large.bin');
+    // 20 blocs de 64 Ko (> highWaterMark 16 Ko de WriteStream) pour déclencher > 15 drain
+    const chunkCount = 20;
+    const chunkSize = 64 * 1024;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let i = 0; i < chunkCount; i++) {
+          controller.enqueue(new Uint8Array(chunkSize).fill(i & 0xff));
+        }
+        controller.close();
+      },
+    });
+
+    const warnings: Error[] = [];
+    const onWarning = (w: Error) => {
+      if (w.name === 'MaxListenersExceededWarning') warnings.push(w);
+    };
+    process.on('warning', onWarning);
+    try {
+      const fakeFetch = (async () => new Response(stream, {
+        status: 200,
+        headers: { 'content-length': String(chunkCount * chunkSize) },
+      })) as typeof fetch;
+
+      const res = await downloadToFile('https://tablebase.lichess.ovh/tables/standard/3-4-5/KQvK.rtbw', dest, {
+        fetchImpl: fakeFetch,
+      });
+      expect(res.bytesDownloaded).toBe(chunkCount * chunkSize);
+      expect(warnings).toEqual([]);
+    } finally {
+      process.off('warning', onWarning);
+    }
+  });
 });

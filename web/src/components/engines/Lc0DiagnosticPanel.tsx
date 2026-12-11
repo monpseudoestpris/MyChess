@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LC0_OPTIONAL_PERSONALITY_WEIGHTS, type Lc0ProbeResult } from '@rcg/shared';
+import { LC0_GYAL_WEIGHTS_URL, LC0_OPTIONAL_PERSONALITY_WEIGHTS, type Lc0ProbeResult } from '@rcg/shared';
 import { api } from '../../services/apiClient';
 import { PathPickerInput } from '../ui/FilePickerModal';
 import { Icon } from '../ui/Icon';
@@ -195,6 +195,17 @@ export function Lc0DiagnosticPanel({ onChanged, onOpenInstaller }: Props) {
                     </span>
                   );
                 })}
+              </div>
+              <div className="muted small" style={{ width: '100%' }}>
+                Les modèles Gyal se récupèrent ici :{' '}
+                <a
+                  className={styles.sourceLink}
+                  href={LC0_GYAL_WEIGHTS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {LC0_GYAL_WEIGHTS_URL}
+                </a>
               </div>
               {probe.engine ? (
                 <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>

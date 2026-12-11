@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import type {
-  EngineConfig,
-  InstallableEngineId,
-  Lc0WeightPackId,
-  SyzygyPackId,
-  SyzygyStatusSnapshot,
+import {
+  LC0_GYAL_WEIGHTS_URL,
+  type EngineConfig,
+  type InstallableEngineId,
+  type Lc0WeightPackId,
+  type SyzygyPackId,
+  type SyzygyStatusSnapshot,
 } from '@rcg/shared';
 import { api } from '../../services/apiClient';
 import { PathPickerInput } from '../ui/FilePickerModal';
@@ -286,6 +287,18 @@ export function EngineInstallerTab({ engines, onChanged }: Props) {
                       ROCm non détecté sur ce poste — compilation CPU native (<code className="mono">-O3 -march=native</code>, backend <code className="mono">blas</code>).
                     </div>
                   )}
+                  <div className={styles.weightDesc}>
+                    Modèles optionnels Gyal : à récupérer ici{' '}
+                    <a
+                      className={styles.sourceLink}
+                      href={LC0_GYAL_WEIGHTS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {LC0_GYAL_WEIGHTS_URL}
+                    </a>{' '}
+                    puis charger le dossier dans « Poids optionnels » ci-dessus.
+                  </div>
                 </div>
               )}
 

@@ -4,6 +4,9 @@ export type InstallableEngineId = 'stockfish' | 'rodent4' | 'rodent5' | 'lc0';
 
 export type Lc0WeightPackId = 'maia' | 't1' | 't3';
 
+/** URL des releases GitHub où récupérer les modèles Lc0 optionnels (famille Gyal). */
+export const LC0_GYAL_WEIGHTS_URL = 'https://github.com/dkappe/leela-chess-weights/releases?page=1';
+
 /** Poids Lc0 optionnels (famille Gyal + Leela 9149) reconnus automatiquement s'ils sont chargés via un dossier de poids. */
 export const LC0_OPTIONAL_PERSONALITY_WEIGHTS: ReadonlyArray<{
   id: string;

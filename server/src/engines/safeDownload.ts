@@ -193,8 +193,16 @@ export async function downloadToFile(rawUrl: string, destFile: string, opts: Dow
         }
         if (!out.write(Buffer.from(value))) {
           await new Promise<void>((resolve, reject) => {
-            out.once('drain', resolve);
-            out.once('error', reject);
+            const onDrain = () => {
+              out.off('error', onError);
+              resolve();
+            };
+            const onError = (err: Error) => {
+              out.off('drain', onDrain);
+              reject(err);
+            };
+            out.once('drain', onDrain);
+            out.once('error', onError);
           });
         }
         const now = Date.now();
@@ -205,11 +213,20 @@ export async function downloadToFile(rawUrl: string, destFile: string, opts: Dow
       }
       await new Promise<void>((resolve, reject) => {
         if (streamErr) { reject(streamErr); return; }
-        out.end(() => resolve());
-        out.once('error', reject);
+        const onFinish = () => {
+          out.off('error', onError);
+          resolve();
+        };
+        const onError = (err: Error) => {
+          out.off('finish', onFinish);
+          reject(err);
+        };
+        out.once('error', onError);
+        out.end(onFinish);
       });
     } catch (err) {
       await new Promise<void>((resolve) => {
+        if (out.closed) { resolve(); return; }
         out.once('close', () => resolve());
         out.destroy();
       });

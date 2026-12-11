@@ -1,24 +1,34 @@
 #!/usr/bin/env bash
 # Script d'installation portable de MyChess sur Linux (Debian/Ubuntu, Fedora, Arch).
-# Usage : ./install.sh [options]
-#   --minimal              socle + Node/build + Stockfish uniquement
-#   --cpu                  complet CPU : Stockfish, Rodent IV/V, Lc0 (OpenBLAS) + Maia & T1
-#   --rocm                 complet AMD GPU : idem + ROCm/OpenCL + Lc0 GPU + Maia, T1 & T3
-#   --syzygy               télécharge aussi les tablebases Syzygy 3-4 pièces (~6,8 Mo)
-#   --no-system-deps       saute l'installation des paquets système (apt/dnf/pacman)
-#   --no-engines           installe uniquement Node/dépendances et build le frontend
-#   -y, --non-interactive  aucune question interactive (défaut : profil --cpu)
-#   -h, --help             affiche cette aide
 set -euo pipefail
 
 cd "$(dirname "$0")"
 ROOT="$(pwd -P)"
 
+usage() {
+  cat <<'EOF'
+Script d'installation portable de MyChess sur Linux (Debian/Ubuntu, Fedora, Arch).
+Usage : ./install.sh [options]
+  --minimal              socle + Node/build + Stockfish uniquement
+  --cpu                  complet CPU : Stockfish, Rodent IV/V, Lc0 (OpenBLAS) + Maia & T1
+  --rocm                 complet AMD GPU : idem + ROCm/OpenCL + Lc0 GPU + Maia, T1 & T3
+  --syzygy               télécharge aussi les tablebases Syzygy 3-4 pièces (~6,8 Mo)
+  --data <dir>           dossier de données cible (défaut : ./data)
+  --no-reuse-lc0         force la recompilation de Lc0 même si un binaire existe déjà
+  --no-system-deps       saute l'installation des paquets système (apt/dnf/pacman)
+  --no-engines           installe uniquement Node/dépendances et build le frontend
+  -y, --non-interactive  aucune question interactive (défaut : profil --cpu)
+  -h, --help             affiche cette aide
+EOF
+}
+
 PROFILE=""
 WITH_SYZYGY=0
 SKIP_SYS_DEPS=0
 SKIP_ENGINES=0
+NO_REUSE_LC0=0
 NON_INTERACTIVE=0
+DATA_DIR="$ROOT/data"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -26,13 +36,32 @@ while [ $# -gt 0 ]; do
     --cpu) PROFILE="cpu"; shift ;;
     --rocm) PROFILE="rocm"; shift ;;
     --syzygy) WITH_SYZYGY=1; shift ;;
+    --data)
+      [ $# -ge 2 ] || { echo "Option --data : chemin manquant" >&2; exit 2; }
+      DATA_DIR="$2"; shift 2 ;;
+    --no-reuse-lc0) NO_REUSE_LC0=1; shift ;;
     --no-system-deps) SKIP_SYS_DEPS=1; shift ;;
     --no-engines) SKIP_ENGINES=1; shift ;;
     -y|--non-interactive) NON_INTERACTIVE=1; shift ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) echo "Option inconnue : $1 (essayez ./install.sh --help)" >&2; exit 2 ;;
   esac
 done
+
+SUDO=()
+if [ "$(id -u)" -ne 0 ]; then
+  if command -v sudo >/dev/null 2>&1; then
+    SUDO=(sudo)
+  fi
+fi
+
+run_privileged() {
+  if [ "$(id -u)" -ne 0 ] && [ "${#SUDO[@]}" -eq 0 ]; then
+    echo "✗ Droits administrateur requis (sudo absent). Relancez en root ou avec --no-system-deps." >&2
+    exit 1
+  fi
+  "${SUDO[@]}" "$@"
+}
 
 has_amd_gpu() {
   command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -iqE 'amd|ati|radeon'
@@ -88,7 +117,7 @@ if [ -z "$PROFILE" ]; then
   fi
 fi
 
-echo "→ Profil sélectionné : $PROFILE (Syzygy 3-4 : $WITH_SYZYGY)"
+echo "→ Profil sélectionné : $PROFILE (Syzygy 3-4 : $WITH_SYZYGY, données : $DATA_DIR)"
 
 # ---------------------------------------------------------------- 2. Prérequis système
 install_system_deps() {
@@ -102,12 +131,15 @@ install_system_deps() {
       if [ "$PROFILE" = "cpu" ] || [ "$PROFILE" = "rocm" ]; then
         pkgs+=(build-essential golang-go meson ninja-build pkg-config libopenblas-dev zlib1g-dev pciutils)
       fi
-      sudo apt-get update
-      sudo apt-get install -y "${pkgs[@]}"
+      if [ "$PROFILE" = "rocm" ]; then
+        pkgs+=(ocl-icd-opencl-dev opencl-headers)
+      fi
+      run_privileged apt-get update
+      run_privileged apt-get install -y "${pkgs[@]}"
       if [ "$(node_major)" -lt 18 ]; then
-        echo "→ Installation de Node.js 20 LTS…"
-        curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-        sudo apt-get install -y nodejs
+        echo "→ Installation de Node.js 22 LTS…"
+        curl -fsSL https://deb.nodesource.com/setup_22.x | run_privileged bash -
+        run_privileged apt-get install -y nodejs
       fi
       ;;
     dnf)
@@ -115,26 +147,35 @@ install_system_deps() {
       if [ "$PROFILE" = "cpu" ] || [ "$PROFILE" = "rocm" ]; then
         pkgs+=(gcc-c++ make golang meson ninja-build pkgconf-pkg-config openblas-devel zlib-devel pciutils)
       fi
+      if [ "$PROFILE" = "rocm" ]; then
+        pkgs+=(ocl-icd-devel opencl-headers)
+      fi
       if [ "$(node_major)" -lt 18 ]; then
         pkgs+=(nodejs npm)
       fi
-      sudo dnf install -y "${pkgs[@]}"
+      run_privileged dnf install -y "${pkgs[@]}"
       ;;
     pacman)
       local pkgs=(git curl ca-certificates zstd p7zip tar xz)
       if [ "$PROFILE" = "cpu" ] || [ "$PROFILE" = "rocm" ]; then
         pkgs+=(base-devel go meson ninja pkgconf openblas zlib pciutils)
       fi
+      if [ "$PROFILE" = "rocm" ]; then
+        pkgs+=(ocl-icd opencl-headers)
+      fi
       if [ "$(node_major)" -lt 18 ]; then
         pkgs+=(nodejs npm)
       fi
-      sudo pacman -Sy --needed --noconfirm "${pkgs[@]}"
+      run_privileged pacman -Sy --needed --noconfirm "${pkgs[@]}"
       ;;
     *)
       echo "⚠ Gestionnaire de paquets non reconnu (apt/dnf/pacman absent)."
-      echo "  Assurez-vous d'avoir installé : node >= 18, npm, git, curl, zstd, 7z."
+      echo "  Assurez-vous d'avoir installé : node >= 18 (22 LTS recommandé), npm, git, curl, zstd, 7z."
       if [ "$PROFILE" != "minimal" ]; then
         echo "  Pour Rodent/Lc0 : g++, make, go, meson, ninja, pkg-config, openblas, zlib."
+      fi
+      if [ "$PROFILE" = "rocm" ]; then
+        echo "  Pour Lc0 ROCm/OpenCL : ocl-icd, opencl-headers et toolkit ROCm."
       fi
       ;;
   esac
@@ -146,11 +187,37 @@ else
   echo "→ Étape prérequis système ignorée (--no-system-deps)."
 fi
 
-if [ "$(node_major)" -lt 18 ]; then
+NODE_MAJ="$(node_major)"
+if [ "$NODE_MAJ" -lt 18 ]; then
   echo "✗ Node.js >= 18 est requis (détecté : $(node -v 2>/dev/null || echo 'absent'))." >&2
   exit 1
 fi
+if ! command -v npm >/dev/null 2>&1; then
+  echo "✗ npm est requis mais introuvable dans le PATH." >&2
+  exit 1
+fi
 echo "✓ Node.js $(node -v) / npm $(npm -v)"
+if [ "$NODE_MAJ" -lt 22 ]; then
+  echo "ℹ Node.js 22 LTS est recommandé (préconisé par @google/genai pour le Prof d'échecs IA optionnel)."
+fi
+
+# Vérification légère des outils requis pour l'installation des moteurs
+if [ "$SKIP_ENGINES" -eq 0 ]; then
+  MISSING_TOOLS=()
+  command -v tar >/dev/null 2>&1 || MISSING_TOOLS+=("tar")
+  if [ "$PROFILE" = "cpu" ] || [ "$PROFILE" = "rocm" ]; then
+    for bin in g++ make go meson ninja pkg-config; do
+      command -v "$bin" >/dev/null 2>&1 || MISSING_TOOLS+=("$bin")
+    done
+    if ! command -v 7z >/dev/null 2>&1 && ! command -v 7zz >/dev/null 2>&1; then
+      MISSING_TOOLS+=("7z")
+    fi
+  fi
+  if [ "${#MISSING_TOOLS[@]}" -gt 0 ]; then
+    echo "⚠ Outils système manquants pour le profil '$PROFILE' : ${MISSING_TOOLS[*]}"
+    echo "  Certains moteurs risquent d'échouer à la compilation (relancez sans --no-system-deps)."
+  fi
+fi
 
 # ---------------------------------------------------------------- 3. Dépendances npm & build
 echo "→ Installation des dépendances npm…"
@@ -162,7 +229,7 @@ npm run build
 # ---------------------------------------------------------------- 4. Support AMD ROCm optionnel
 if [ "$PROFILE" = "rocm" ] && [ "$SKIP_ENGINES" -eq 0 ]; then
   if has_amd_gpu; then
-    if [ ! -d /opt/rocm ] && ! command -v rocminfo >/dev/null 2>&1; then
+    if [ ! -d /opt/rocm ] && ! command -v rocminfo >/dev/null 2>&1 && ! command -v amd-smi >/dev/null 2>&1; then
       if [ -x "$ROOT/tools/install-lc0-rocm.sh" ] && [ "$(detect_pkg_manager)" = "apt" ]; then
         echo "→ GPU AMD détecté sans ROCm : exécution de tools/install-lc0-rocm.sh…"
         "$ROOT/tools/install-lc0-rocm.sh" || echo "⚠ Installation ROCm incomplète — repli sur Lc0 CPU si nécessaire."
@@ -179,9 +246,12 @@ fi
 
 # ---------------------------------------------------------------- 5. Installation moteurs & Syzygy
 if [ "$SKIP_ENGINES" -eq 0 ]; then
-  CLI_ARGS=(--profile "$PROFILE" --data "$ROOT/data")
+  CLI_ARGS=(--profile "$PROFILE" --data "$DATA_DIR")
   if [ "$WITH_SYZYGY" -eq 1 ]; then
     CLI_ARGS+=(--syzygy)
+  fi
+  if [ "$NO_REUSE_LC0" -eq 1 ]; then
+    CLI_ARGS+=(--no-reuse-lc0)
   fi
   npm run install-engines --workspace=server -- "${CLI_ARGS[@]}"
 else
@@ -206,4 +276,9 @@ echo "    ./launch.sh --lan"
 echo ""
 echo "  Lancer sur le réseau local avec code PIN de protection :"
 echo "    ./launch.sh --lan --pin"
+echo ""
+echo "  Options facultatives :"
+echo "    • Prof d'échecs IA (Vertex AI + voix TTS) : ./setup-vertex.sh [PROJECT_ID]"
+echo "      ou configurez une clé API dans Paramètres → Prof d'échecs IA."
+echo "    • Poids Lc0 supplémentaires (Gyal, etc.) : Moteurs → Diagnostic Lc0."
 echo "=================================================================="
