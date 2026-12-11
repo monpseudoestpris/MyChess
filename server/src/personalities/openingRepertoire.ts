@@ -815,6 +815,7 @@ export function listAllRepertoireEntries(): ReadonlyArray<[string, OpeningRepert
 
 /** Profondeur maximale du répertoire personnel (en demi-coups) selon le niveau Elo. */
 export function maxRepertoirePliesForElo(elo: number): number {
+  if (elo < 600) return 2;
   if (elo < 1100) return 4;
   if (elo < 1500) return 6;
   if (elo < 1900) return 8;

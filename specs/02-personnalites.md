@@ -2,12 +2,13 @@
 
 > Périmètre : `server/src/personalities/`, `shared/src/{personality,personalityCodec}.ts`, `server/src/routes/apiRouter.ts` (`/personalities/*`, `/catalog/:dialect`).
 
-## 1. Galerie Officielle (166 Personnalités)
+## 1. Galerie Officielle (186 Personnalités)
 
-Le registre `server/src/personalities/officialRegistry.ts` expose **166 personnalités officielles uniques** (83 `rodent4`, 66 `rodent5`, 17 `lc0`), réparties en **6 collections** :
+Le registre `server/src/personalities/officialRegistry.ts` expose **186 personnalités officielles uniques** (93 `rodent4`, 76 `rodent5`, 17 `lc0`), réparties en **7 collections** :
 
 | Collection | `rodent4` | `rodent5` | `lc0` | Total | Plage Elo | `unboundedStrength` |
 |---|---:|---:|---:|---:|---|---:|
+| `beginner` (*Débutants*) | 10 | 10 | — | **20** | 250 – 790 | 0 |
 | `cercle` (*Figures du Cercle*) | 31 | 32 | — | **63** | 820 – 3000 | 2 (`Beth Harmon Max`, `Le Bétonneur`) |
 | `grandmaster` (*Grands Maîtres*) | 22 | 4 | — | **26** | 2460 – 2851 | 4 (`Topalov`, `Anand`, `Kasparov`, `Tal NNUE`) |
 | `celebrity` (*Célébrités*) | 16 | 16 | — | **32** | 1160 – 2180 | 0 |
@@ -15,8 +16,9 @@ Le registre `server/src/personalities/officialRegistry.ts` expose **166 personna
 | `extreme` (*Archétypes Extrêmes*) | 8 | 8 | — | **16** | 1260 – 2180 | 0 |
 | `maia` (*Réseaux Lc0 : Maia, Leela & Gyal*) | — | — | 17 | **17** | 1000 – 3200 | 2 (`Leela T1`, `Leela T3`) |
 
-- Chaque fiche (`OfficialPersonalityMeta`) contient : `id`, `name`, `nickname`, `dialect`, `fileName`, `collection`, `elo` (fixe et verrouillé), `unboundedStrength?`, `portrait` (`.webp` `480×600` sous `web/public/portraits/`), `origin`, `temperamentTag`, `quote`, `bio`, `weakness`, `favoriteOpenings`, 4 jauges de style, `options`, et éventuellement `strictFavoriteOpenings` / `repertoireMaxPlies` / `weightFileName` / `lc0Nodes`.
-- **5 ligues** définies dans `PERSONALITY_LEAGUES` (`shared/src/personality.ts`) : *Initiés & Café* (`800–1199`), *Cercle & Club* (`1200–1599`), *Compétiteurs de Tournoi* (`1600–1999`), *Candidats & Maîtres* (`2000–2399`), *Grands Maîtres & Élite* (`2400+`).
+- Chaque fiche (`OfficialPersonalityMeta`) contient : `id`, `name`, `nickname`, `dialect`, `fileName`, `collection`, `elo` (fixe et verrouillé), `unboundedStrength?`, `portrait` (`.webp` `480×600` sous `web/public/portraits/`), `origin`, `temperamentTag`, `quote`, `bio`, `weakness`, `favoriteOpenings`, 4 jauges de style, `options`, et éventuellement `strictFavoriteOpenings` / `repertoireMaxPlies` / `weightFileName` / `lc0Nodes` / `searchLimit`.
+- **6 ligues** définies dans `PERSONALITY_LEAGUES` (`shared/src/personality.ts`) : *Débutants & Premiers Pas* (`250–799`), *Initiés & Café* (`800–1199`), *Cercle & Club* (`1200–1599`), *Compétiteurs de Tournoi* (`1600–1999`), *Candidats & Maîtres* (`2000–2399`), *Grands Maîtres & Élite* (`2400+`).
+- **Calibrage débutant (`< 800 Elo`)** : comme Rodent IV et Rodent V appliquent un plancher natif `UCI_Elo = 800`, `renderOfficialPersonalityFile` écrit `UCI_Elo = Math.max(800, spec.elo)` et `EngineOrchestrator` applique `searchLimit` (`go depth D nodes N`) combiné à `SearchSkill = 0|1` (Rodent IV) ou `nnueWeight = 0` (Rodent V).
 
 ## 2. Contrats HTTP & Atelier Sur-Mesure
 
@@ -50,7 +52,7 @@ Une personnalité de la collection `maia` (`maiaPersonalities.ts` et `gyalPerson
 - **Sélection du plan par partie (`selectMatchRepertoirePlan`)** :
   - Si `strictFavoriteOpenings === true` (5 profils de la collection `extreme` : *Gaston Brouillon*, *Duchesse Belladone*, *Sa Majesté Théodore*, *Capitaine Crabe* à 6 plis, et *Célestin Par-Cœur* à 12 plis) : **100 %** ouvertures favorites, profondeur `repertoireMaxPlies ?? max(6, maxRepertoirePliesForElo(elo))`.
   - Sinon : **65 %** ouverture favorite du profil, **20 %** ouverture secondaire tirée du `temperamentTag` pour la couleur jouée, **15 %** jeu libre.
-  - Profondeur tirée uniformément dans `[min(4, ceiling), ceiling]` avec `ceiling` par Elo : `<1100 → 4`, `<1500 → 6`, `<1900 → 8`, `<2300 → 10`, `>=2300 → 12` demi-coups.
+  - Profondeur tirée uniformément dans `[min(4, ceiling), ceiling]` avec `ceiling` par Elo : `<600 → 2`, `<1100 → 4`, `<1500 → 6`, `<1900 → 8`, `<2300 → 10`, `>=2300 → 12` demi-coups.
 - **Jeu (`pickRepertoireMove`)** : actif uniquement depuis `startpos` / FEN initiale standard, filtré strictement par couleur (`w`/`b`), tant que `ply < maxPlies`. Si un coup candidat est trouvé, `EngineOrchestrator` émet immédiatement `engine.bestmove` sans invoquer le moteur.
 
 ## 5. Cas Limites & Critères d'Acceptation

@@ -49,7 +49,9 @@ export function PersonalityInspector({
                       ? `Réseau Lc0 · ${league.shortLabel}`
                       : meta.collection === 'extreme'
                         ? `Extrême · ${league.shortLabel}`
-                        : league.label}
+                        : meta.collection === 'beginner'
+                          ? 'Débutant · < 800 Elo'
+                          : league.label}
             </span>
             <span className="chip">{dialectLabel(meta.dialect)}</span>
             <span className="chip">{meta.temperament}</span>

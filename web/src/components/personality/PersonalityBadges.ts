@@ -17,6 +17,7 @@ export const TEMPERAMENT_OPTIONS: ReadonlyArray<{ id: TemperamentTag; label: str
 
 export function leagueColorVar(league: PersonalityLeague): string {
   switch (league) {
+    case 'debutant': return 'var(--league-debutant)';
     case 'cafe': return 'var(--league-cafe)';
     case 'club': return 'var(--league-club)';
     case 'tournoi': return 'var(--league-tournoi)';

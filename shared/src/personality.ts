@@ -24,7 +24,7 @@ export interface PersonalityCatalogItem {
   dialects: EngineDialect[];
 }
 
-export type PersonalityLeague = 'cafe' | 'club' | 'tournoi' | 'maitre' | 'elite';
+export type PersonalityLeague = 'debutant' | 'cafe' | 'club' | 'tournoi' | 'maitre' | 'elite';
 
 export type TemperamentTag =
   | 'agressif'
@@ -58,11 +58,13 @@ export interface OfficialPersonalityMeta {
   /** Vrai lorsque la personnalité joue à la puissance maximale du moteur sans bridage UCI_Elo. */
   unboundedStrength?: boolean;
   /** Collection éditoriale à laquelle appartient la fiche ('cercle' par défaut). */
-  collection?: 'cercle' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia' | 'extreme';
+  collection?: 'cercle' | 'beginner' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia' | 'extreme';
   /** Nom du fichier de poids neuronal (.pb ou .pb.gz) pour les personnalités Lc0 / Maia / Gyal. */
   weightFileName?: string;
   /** Budget fixe de nœuds (`go nodes N`) pour les réseaux Lc0 calibrés (ex. 1 pour Maia/Tiny Gyal, 8 pour Mean Girl). */
   lc0Nodes?: number;
+  /** Limite de recherche UCI (`depth` / `nodes`) pour calibrer les personnalités débutantes sous le plancher UCI_Elo 800. */
+  searchLimit?: { depth?: number; nodes?: number };
   league: PersonalityLeague;
   temperament: string;
   temperamentTag: TemperamentTag;
@@ -91,6 +93,7 @@ export const PERSONALITY_LEAGUES: ReadonlyArray<{
   shortLabel: string;
   rangeLabel: string;
 }> = [
+  { id: 'debutant', label: 'Débutants & Premiers Pas', shortLabel: 'Débutant', rangeLabel: '250 – 799' },
   { id: 'cafe', label: 'Initiés & Café', shortLabel: 'Café', rangeLabel: '800 – 1199' },
   { id: 'club', label: 'Cercle & Club', shortLabel: 'Club', rangeLabel: '1200 – 1599' },
   { id: 'tournoi', label: 'Compétiteurs de Tournoi', shortLabel: 'Tournoi', rangeLabel: '1600 – 1999' },

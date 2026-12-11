@@ -46,7 +46,9 @@ export function PersonalityCard({ meta, selected = false, duel, compact = false,
                   ? 'Réseau Lc0'
                   : meta.collection === 'extreme'
                     ? 'Extrême'
-                    : league.shortLabel}
+                    : meta.collection === 'beginner'
+                      ? 'Débutant'
+                      : league.shortLabel}
         </span>
         {beaten && (
           <span className={styles.beatenSeal} title={`Vaincu ${duel!.wins} fois`}>

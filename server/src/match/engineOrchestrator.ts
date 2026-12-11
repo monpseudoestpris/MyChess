@@ -35,6 +35,7 @@ export class EngineOrchestrator {
   private sessions = new Map<EngineRole, UciEngineProcess>();
   private repertoires = new Map<EngineRole, { plan: MatchRepertoirePlan; elo: number }>();
   private lc0NodeLimits = new Map<EngineRole, number>();
+  private searchLimits = new Map<EngineRole, { depth?: number; nodes?: number }>();
 
   constructor(
     private readonly getEngine: (id: string) => EngineConfig | undefined,
@@ -73,6 +74,14 @@ export class EngineOrchestrator {
         const lc0Nodes = this.lc0NodeLimits.get(msg.role);
         if (lc0Nodes !== undefined) {
           proc.go(msg.fen, msg.moves, { nodes: lc0Nodes });
+          return;
+        }
+        const searchLimit = this.searchLimits.get(msg.role);
+        if (searchLimit) {
+          proc.go(msg.fen, msg.moves, {
+            ...(searchLimit.depth !== undefined ? { depth: searchLimit.depth } : {}),
+            ...(searchLimit.nodes !== undefined ? { nodes: searchLimit.nodes } : {}),
+          });
           return;
         }
         proc.go(msg.fen, msg.moves, msg.go);
@@ -122,6 +131,7 @@ export class EngineOrchestrator {
       this.sessions.delete(role);
       this.repertoires.delete(role);
       this.lc0NodeLimits.delete(role);
+      this.searchLimits.delete(role);
       this.send({ type: 'engine.exit', role });
     });
     await proc.start();
@@ -244,6 +254,22 @@ export class EngineOrchestrator {
         direction: 'out',
         line: `# mode Lc0 calibré : recherche fixée à ${officialMeta.lc0Nodes} nœud(s) (go nodes ${officialMeta.lc0Nodes})`,
       });
+    } else if (!isLc0 && officialMeta?.searchLimit && (officialMeta.searchLimit.depth || officialMeta.searchLimit.nodes)) {
+      const lim: { depth?: number; nodes?: number } = {
+        ...(officialMeta.searchLimit.depth && officialMeta.searchLimit.depth > 0 ? { depth: officialMeta.searchLimit.depth } : {}),
+        ...(officialMeta.searchLimit.nodes && officialMeta.searchLimit.nodes > 0 ? { nodes: officialMeta.searchLimit.nodes } : {}),
+      };
+      this.searchLimits.set(role, lim);
+      const parts = [
+        ...(lim.depth !== undefined ? [`depth ${lim.depth}`] : []),
+        ...(lim.nodes !== undefined ? [`nodes ${lim.nodes}`] : []),
+      ];
+      this.send({
+        type: 'engine.log',
+        role,
+        direction: 'out',
+        line: `# mode débutant calibré (${officialMeta.elo} Elo) : go ${parts.join(' ')}`,
+      });
     }
     if ((role === 'white' || role === 'black') && officialMeta && !hasDedicatedBook && !isLc0) {
       const plan = selectMatchRepertoirePlan({
@@ -264,6 +290,7 @@ export class EngineOrchestrator {
     this.sessions.delete(role);
     this.repertoires.delete(role);
     this.lc0NodeLimits.delete(role);
+    this.searchLimits.delete(role);
     if (s) await s.quit();
   }
 

@@ -256,11 +256,11 @@ describe('API + WS', () => {
 
     fs.rmSync(tmp, { recursive: true, force: true });
   });
-  it('expose les 149 personnalités Rodent officielles en lecture seule, injecte UCI_Elo et respecte unboundedStrength', async () => {
+  it('expose les 169 personnalités Rodent officielles en lecture seule, injecte UCI_Elo, respecte unboundedStrength et calibre searchLimit pour les débutants', async () => {
     const all = await (await fetch(`http://${base}/api/personalities/official`)).json() as Array<{ id: string; fileName: string; dialect: string }>;
-    expect(all).toHaveLength(149);
+    expect(all).toHaveLength(169);
     const r4Only = await (await fetch(`http://${base}/api/personalities/official?dialect=rodent4`)).json() as Array<{ dialect: string }>;
-    expect(r4Only).toHaveLength(83);
+    expect(r4Only).toHaveLength(93);
 
     const putCeleb = await fetch(`http://${base}/api/engines/${'missing'}/personalities/hist-napoleon.txt`, {
       method: 'PUT',
@@ -306,8 +306,28 @@ describe('API + WS', () => {
       targetElo: 1450,
     }));
     for (let i = 0; i < 100 && readyCount < 2; i++) await new Promise((r) => setTimeout(r, 30));
-    ws.close();
     expect(logs).toContain('setoption name UCI_LimitStrength value false');
     expect(logs.some((l) => l.startsWith('setoption name UCI_Elo value'))).toBe(false);
+
+    logs.length = 0;
+    ws.send(JSON.stringify({
+      type: 'engine.start',
+      role: 'white',
+      engineId: eng.id,
+      personality: 'beg-r4-leo-martin.txt',
+      options: {},
+    }));
+    for (let i = 0; i < 100 && readyCount < 3; i++) await new Promise((r) => setTimeout(r, 30));
+    expect(logs.some((l) => l.includes('mode débutant calibré (250 Elo) : go depth 1 nodes 12'))).toBe(true);
+    ws.send(JSON.stringify({
+      type: 'engine.go',
+      role: 'white',
+      fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1',
+      moves: [],
+      go: { movetime: 500 },
+    }));
+    for (let i = 0; i < 100 && !logs.includes('go depth 1 nodes 12'); i++) await new Promise((r) => setTimeout(r, 30));
+    expect(logs).toContain('go depth 1 nodes 12');
+    ws.close();
   });
 });

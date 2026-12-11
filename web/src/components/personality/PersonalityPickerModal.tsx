@@ -36,7 +36,7 @@ export function PersonalityPickerModal({
   onClose,
 }: Props) {
   const [tab, setTab] = useState<'official' | 'engines'>('official');
-  const [collection, setCollection] = useState<'all' | 'grandmaster' | 'celebrity' | 'fantasy' | 'extreme' | 'maia' | 'cercle'>('all');
+  const [collection, setCollection] = useState<'all' | 'beginner' | 'grandmaster' | 'celebrity' | 'fantasy' | 'extreme' | 'maia' | 'cercle'>('all');
   const [dialect, setDialect] = useState<'all' | 'rodent4' | 'rodent5' | 'lc0'>('all');
   const [league, setLeague] = useState<'all' | PersonalityLeague>('all');
   const [onlyUnbeaten, setOnlyUnbeaten] = useState(false);
@@ -179,6 +179,7 @@ export function PersonalityPickerModal({
                 <div className="seg" role="group" aria-label="Collection">
                   {([
                     ['all', 'Tous'],
+                    ['beginner', 'Débutants'],
                     ['grandmaster', 'Grands Maîtres'],
                     ['celebrity', 'Célébrités'],
                     ['fantasy', 'Fantasy'],

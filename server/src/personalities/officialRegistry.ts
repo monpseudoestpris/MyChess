@@ -7,12 +7,14 @@ import { FANTASY_PERSONALITIES } from './fantasyPersonalities';
 import { MAIA_PERSONALITIES } from './maiaPersonalities';
 import { GYAL_PERSONALITIES } from './gyalPersonalities';
 import { EXTREME_PERSONALITIES } from './extremePersonalities';
+import { BEGINNER_PERSONALITIES } from './beginnerPersonalities';
 
 export type { OfficialPersonalitySpec };
 
 export const OFFICIAL_SPECS: OfficialPersonalitySpec[] = [
   ...OFFICIAL_PERSONALITIES_R4,
   ...OFFICIAL_PERSONALITIES_R5,
+  ...BEGINNER_PERSONALITIES,
   ...GRANDMASTER_PERSONALITIES,
   ...CELEBRITY_PERSONALITIES,
   ...FANTASY_PERSONALITIES,
@@ -75,7 +77,7 @@ export function renderOfficialPersonalityFile(spec: OfficialPersonalitySpec): st
       ? []
       : spec.unboundedStrength
         ? [`setoption name UCI_LimitStrength value false`]
-        : [`setoption name UCI_LimitStrength value true`, `setoption name UCI_Elo value ${spec.elo}`]),
+        : [`setoption name UCI_LimitStrength value true`, `setoption name UCI_Elo value ${Math.max(800, spec.elo)}`]),
   ];
   for (const [key, val] of Object.entries(spec.uciOptions)) {
     lines.push(`setoption name ${key} value ${String(val)}`);
