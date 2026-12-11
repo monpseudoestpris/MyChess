@@ -4,6 +4,21 @@ export type InstallableEngineId = 'stockfish' | 'rodent4' | 'rodent5' | 'lc0';
 
 export type Lc0WeightPackId = 'maia' | 't1' | 't3';
 
+/** Poids Lc0 optionnels (famille Gyal + Leela 9149) reconnus automatiquement s'ils sont chargés via un dossier de poids. */
+export const LC0_OPTIONAL_PERSONALITY_WEIGHTS: ReadonlyArray<{
+  id: string;
+  label: string;
+  elo: number;
+  fileName: string;
+}> = [
+  { id: 'lc0-tinygyal', label: 'Tiny Gyal', elo: 1000, fileName: 'tinygyal-200000.pb' },
+  { id: 'lc0-meangirl', label: 'Mean Girl', elo: 1450, fileName: 'meangirl-swa-200000.pb' },
+  { id: 'lc0-leela-9149', label: 'Leela 9149', elo: 1750, fileName: 'weights_9149.pb' },
+  { id: 'lc0-badgyal-100k', label: 'Bad Gyal 100k', elo: 1850, fileName: 'badgyal-128x10-4096-swa-100000.pb' },
+  { id: 'lc0-badgyal-200k', label: 'Bad Gyal 200k', elo: 2050, fileName: 'badgyal-128x10-swa-200000.pb' },
+  { id: 'lc0-goodgyal', label: 'Good Gyal', elo: 2250, fileName: 'goodgyal-192x16-swa-200000.pb' },
+];
+
 export type EngineInstallPhase =
   | 'idle'
   | 'resolving'
@@ -47,6 +62,7 @@ export interface Lc0ProbeResult {
   missingMaiaElos: number[];
   otherWeights: string[];
   weightsDirs: string[];
+  configuredWeightsDirs?: string[];
   error?: string;
 }
 

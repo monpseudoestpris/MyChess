@@ -1,7 +1,7 @@
 import type { ClientMessage, EngineConfig, EngineRole, ServerMessage } from '@rcg/shared';
 import { parsePersonality } from '@rcg/shared';
 import { getOfficialByFileName } from '../personalities/officialRegistry';
-import { findMaiaWeightFile, getMaiaSearchDirs } from '../personalities/maiaPersonalities';
+import { LC0_WEIGHT_FILENAME_RE, findMaiaWeightFile, getMaiaSearchDirs } from '../personalities/maiaPersonalities';
 import {
   isDedicatedBookPath,
   pickRepertoireMove,
@@ -34,7 +34,7 @@ function isTransformerWeightFile(weightsPath: string | undefined): boolean {
 export class EngineOrchestrator {
   private sessions = new Map<EngineRole, UciEngineProcess>();
   private repertoires = new Map<EngineRole, { plan: MatchRepertoirePlan; elo: number }>();
-  private maiaRoles = new Set<EngineRole>();
+  private lc0NodeLimits = new Map<EngineRole, number>();
 
   constructor(
     private readonly getEngine: (id: string) => EngineConfig | undefined,
@@ -70,8 +70,9 @@ export class EngineOrchestrator {
             }
           }
         }
-        if (this.maiaRoles.has(msg.role)) {
-          proc.go(msg.fen, msg.moves, { nodes: 1 });
+        const lc0Nodes = this.lc0NodeLimits.get(msg.role);
+        if (lc0Nodes !== undefined) {
+          proc.go(msg.fen, msg.moves, { nodes: lc0Nodes });
           return;
         }
         proc.go(msg.fen, msg.moves, msg.go);
@@ -120,7 +121,7 @@ export class EngineOrchestrator {
       if (this.sessions.get(role) !== proc) return;
       this.sessions.delete(role);
       this.repertoires.delete(role);
-      this.maiaRoles.delete(role);
+      this.lc0NodeLimits.delete(role);
       this.send({ type: 'engine.exit', role });
     });
     await proc.start();
@@ -169,11 +170,11 @@ export class EngineOrchestrator {
         let value = isBookOpt
           ? resolveEngineBookOptionValue(cfg.binaryPath, cfg.dialect, rawValue)
           : rawValue;
-        if (isLc0 && name.toLowerCase() === 'weightsfile' && /^[a-z0-9._-]+\.pb\.gz$/i.test(rawValue) && !rawValue.includes('..')) {
+        if (isLc0 && name.toLowerCase() === 'weightsfile' && LC0_WEIGHT_FILENAME_RE.test(rawValue) && !rawValue.includes('..')) {
           const resolvedWeight = findMaiaWeightFile(rawValue, getMaiaSearchDirs(cfg, this.dataDir ?? ''));
           if (!resolvedWeight) {
             await proc.quit();
-            throw new Error(`Modèle Lc0/Maia introuvable : ${rawValue} (installez-le depuis Moteurs → Télécharger & installer)`);
+            throw new Error(`Modèle Lc0 introuvable : ${rawValue} (chargez son dossier depuis Moteurs → Diagnostic Lc0)`);
           }
           value = resolvedWeight;
           this.send({ type: 'engine.log', role, direction: 'out', line: `# poids Lc0 résolu : ${rawValue} -> ${value}` });
@@ -235,9 +236,14 @@ export class EngineOrchestrator {
     await proc.isReady(isLc0 ? 30_000 : 10_000);
     proc.newGame();
     this.sessions.set(role, proc);
-    if (isLc0 && officialMeta?.collection === 'maia' && !officialMeta.unboundedStrength) {
-      this.maiaRoles.add(role);
-      this.send({ type: 'engine.log', role, direction: 'out', line: '# mode Maia actif : recherche calibrée à 1 nœud (go nodes 1)' });
+    if (isLc0 && officialMeta?.lc0Nodes && officialMeta.lc0Nodes > 0) {
+      this.lc0NodeLimits.set(role, officialMeta.lc0Nodes);
+      this.send({
+        type: 'engine.log',
+        role,
+        direction: 'out',
+        line: `# mode Lc0 calibré : recherche fixée à ${officialMeta.lc0Nodes} nœud(s) (go nodes ${officialMeta.lc0Nodes})`,
+      });
     }
     if ((role === 'white' || role === 'black') && officialMeta && !hasDedicatedBook && !isLc0) {
       const plan = selectMatchRepertoirePlan({
@@ -257,7 +263,7 @@ export class EngineOrchestrator {
     const s = this.sessions.get(role);
     this.sessions.delete(role);
     this.repertoires.delete(role);
-    this.maiaRoles.delete(role);
+    this.lc0NodeLimits.delete(role);
     if (s) await s.quit();
   }
 

@@ -6,8 +6,8 @@
 
 ### Contrats HTTP
 - `GET /api/engines` → `200 EngineConfig[]`.
-- `POST /api/engines` `{ name, binaryPath, args?, dialect?, personalitiesDir?, allOptions?, options? }` → `201 EngineConfig` (vérifie `assertExecutable(binaryPath)`).
-- `PATCH /api/engines/:id` `{ name?, dialect?, allOptions?, personalitiesDir?, options? }` → `200 EngineConfig`.
+- `POST /api/engines` `{ name, binaryPath, args?, dialect?, personalitiesDir?, weightsDirs?, allOptions?, options? }` → `201 EngineConfig` (vérifie `assertExecutable(binaryPath)`).
+- `PATCH /api/engines/:id` `{ name?, dialect?, allOptions?, personalitiesDir?, weightsDirs?, options? }` → `200 EngineConfig` (`weightsDirs` : max 10 chemins absolus de dossiers existants sans `[\r\n\0]`).
 - `DELETE /api/engines/:id` → `204`.
 - `POST /api/engines/:id/inspect` → lance le binaire, effectue le handshake `uci` (timeout `8 s`), retourne `200 { identity, options, dialect }`.
 - `POST /api/engines/detect-stockfish` → recherche Stockfish localement et l'enregistre si trouvé → `200 { found, engine? }`.
@@ -22,8 +22,8 @@
   - `effectiveElo = officialMeta ? officialMeta.elo : targetElo`.
   - Si `unboundedStrength === true` : envoie `UCI_LimitStrength = false`. Sinon, si `effectiveElo` défini : `UCI_LimitStrength = true` et `UCI_Elo` clampé dans `[min ?? 400, max ?? 3000]`.
   - Pour `rodent4`/`rodent5`, `UCI_LimitStrength` et `UCI_Elo` (clamp `800..3000`) sont envoyés même s'ils ne figurent pas dans la liste `uci` déclarée.
-  - Pour `lc0` : `UCI_LimitStrength`, `UCI_Elo` et `Skill Level` sont strictement filtrés ; `WeightsFile` (`*.pb.gz`) est résolu dans les dossiers Maia/Lc0 ; si `Backend=opencl` avec un réseau Transformer (`t1`/`t2`/`t3`/`bt*`/`distill`/`transformer`), bascule automatique sur `blas` ou `eigen`.
-  - Pour une personnalité Maia (`collection === 'maia' && !unboundedStrength`), `engine.go` force `go nodes 1`.
+  - Pour `lc0` : `UCI_LimitStrength`, `UCI_Elo` et `Skill Level` sont strictement filtrés ; `WeightsFile` (`*.pb` / `*.pb.gz`) est résolu dans les dossiers Lc0/Maia et `engine.weightsDirs` ; si `Backend=opencl` avec un réseau Transformer (`t1`/`t2`/`t3`/`bt*`/`distill`/`transformer`), bascule automatique sur `blas` ou `eigen`.
+  - Pour une personnalité Lc0 avec `lc0Nodes` défini (ex. `1` pour Maia 1100–1900 et Tiny Gyal, `8` pour Mean Girl), `engine.go` force `go nodes <lc0Nodes>` ; sinon la recherche suit les paramètres `go` standards.
 - **Livres Polyglot (`bookPathResolver.ts`)** : résout `GuideBook*`/`MainBook*`/`BookFile` avec tolérance casse Linux, `_`/`-` et repli vers la racine `books/` (préfixe `books/` ajouté si absent pour `rodent4`). Un `bookPath` explicite sur `engine.start` surcharge le livre du moteur.
 
 ## 2. Protocole WebSocket (`/ws`)
@@ -46,7 +46,7 @@
 ### Sonde Lc0 (`lc0Probe.ts`)
 - Localise le binaire Lc0 (`EngineStore` → `data/engines/lc0/lc0` → `/usr/local/bin/lc0`, `/usr/bin/lc0`, `/opt/homebrew/bin/lc0` → `PATH`).
 - Inspecte en UCI l'option `Backend`, détecte le toolkit ROCm (`/opt/rocm`, `/opt/rocm/core-10.2`, `hipcc`, `rocminfo`, `amd-smi`, `amdocl64.icd`), recommande le meilleur backend (`rocm`/`hip`/`opencl` puis `blas`/`eigen`).
-- Scanne les 9 poids `maia-1100.pb.gz`..`maia-1900.pb.gz` et les autres poids `.pb.gz` (préférence par défaut `t1-256x10`).
+- Scanne les 9 poids `maia-1100.pb.gz`..`maia-1900.pb.gz` et les autres poids `.pb` / `.pb.gz` dans les dossiers standards et `engine.weightsDirs` (préférence par défaut `t1-256x10`), et retourne `configuredWeightsDirs`.
 
 ### Installeur Moteurs (`/api/engines/install/*`)
 - **Routes** : `GET /status`, `GET /events` (SSE : `snapshot` initial, événements `job`, heartbeat `: ping` toutes les `25 s`), `POST /` (`202` ; `{ engineId, installDir?, lc0Weights?, lc0ReuseExistingBinary?, lc0UseRocm? }`), `POST /:engineId/cancel`.

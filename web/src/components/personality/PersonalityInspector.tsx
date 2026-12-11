@@ -46,7 +46,7 @@ export function PersonalityInspector({
                   : meta.collection === 'fantasy'
                     ? `Fantasy · ${league.shortLabel}`
                     : meta.collection === 'maia'
-                      ? `Maia · ${league.shortLabel}`
+                      ? `Réseau Lc0 · ${league.shortLabel}`
                       : meta.collection === 'extreme'
                         ? `Extrême · ${league.shortLabel}`
                         : league.label}

@@ -43,7 +43,7 @@ export function PersonalityCard({ meta, selected = false, duel, compact = false,
               : meta.collection === 'fantasy'
                 ? 'Fantasy'
                 : meta.collection === 'maia'
-                  ? 'Maia'
+                  ? 'Réseau Lc0'
                   : meta.collection === 'extreme'
                     ? 'Extrême'
                     : league.shortLabel}

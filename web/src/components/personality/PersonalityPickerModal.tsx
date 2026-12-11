@@ -183,7 +183,7 @@ export function PersonalityPickerModal({
                     ['celebrity', 'Célébrités'],
                     ['fantasy', 'Fantasy'],
                     ['extreme', 'Extrêmes'],
-                    ...(hasMaia ? [['maia', 'Maia'] as const] : []),
+                    ...(hasMaia ? [['maia', 'Réseaux Lc0'] as const] : []),
                     ['cercle', 'Le Cercle'],
                   ] as const).map(([v, label]) => (
                     <button key={v} type="button" className={collection === v ? 'on' : ''} onClick={() => setCollection(v)}>
@@ -196,7 +196,7 @@ export function PersonalityPickerModal({
                     ['all', 'Tous'],
                     ['rodent4', 'Rodent IV'],
                     ['rodent5', 'Rodent V'],
-                    ...(hasMaia ? [['lc0', 'Lc0 · Maia'] as const] : []),
+                    ...(hasMaia ? [['lc0', 'Lc0'] as const] : []),
                   ] as const).map(([v, label]) => (
                     <button key={v} type="button" className={dialect === v ? 'on' : ''} onClick={() => setDialect(v)}>
                       {label}

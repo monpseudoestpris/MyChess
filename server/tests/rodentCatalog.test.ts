@@ -26,11 +26,11 @@ describe('rodentCatalog & 133 personnalités officielles (Cercle + Grands Maîtr
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('160 personnalités officielles uniques (83 R4 + 66 R5 + 11 Lc0/Maia) dont 26 Grands Maîtres, 32 Célébrités, 12 Fantasy, 16 Extrêmes, 11 Maia/Leela et 63 Le Cercle', () => {
-    expect(OFFICIAL_PERSONALITIES).toHaveLength(160);
-    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.id)).size).toBe(160);
-    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.name)).size).toBe(160);
-    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.fileName)).size).toBe(160);
+  it('166 personnalités officielles uniques (83 R4 + 66 R5 + 17 Lc0) dont 26 Grands Maîtres, 32 Célébrités, 12 Fantasy, 16 Extrêmes, 17 Réseaux Lc0 et 63 Le Cercle', () => {
+    expect(OFFICIAL_PERSONALITIES).toHaveLength(166);
+    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.id)).size).toBe(166);
+    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.name)).size).toBe(166);
+    expect(new Set(OFFICIAL_PERSONALITIES.map((p) => p.fileName)).size).toBe(166);
 
     const gms = OFFICIAL_PERSONALITIES.filter((p) => p.collection === 'grandmaster');
     expect(gms).toHaveLength(26);
@@ -45,14 +45,14 @@ describe('rodentCatalog & 133 personnalités officielles (Cercle + Grands Maîtr
     expect(extremes).toHaveLength(16);
 
     const maia = OFFICIAL_PERSONALITIES.filter((p) => p.collection === 'maia');
-    expect(maia).toHaveLength(11);
+    expect(maia).toHaveLength(17);
 
     const r4 = listOfficialByDialect('rodent4');
     const r5 = listOfficialByDialect('rodent5');
     const lc0 = listOfficialByDialect('lc0');
     expect(r4).toHaveLength(83);
     expect(r5).toHaveLength(66);
-    expect(lc0).toHaveLength(11);
+    expect(lc0).toHaveLength(17);
 
     const cercleR4 = new Map<string, number>();
     for (const p of r4.filter((m) => m.collection !== 'grandmaster' && m.collection !== 'celebrity' && m.collection !== 'fantasy' && m.collection !== 'extreme')) {

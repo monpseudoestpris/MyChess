@@ -10,6 +10,7 @@ import {
   isLc0EngineUp,
   listAvailableMaiaPersonalities,
 } from '../src/personalities/maiaPersonalities';
+import { GYAL_PERSONALITIES } from '../src/personalities/gyalPersonalities';
 import { EngineOrchestrator } from '../src/match/engineOrchestrator';
 import { buildGoCommand } from '../src/uci/uciParser';
 
@@ -74,6 +75,99 @@ describe('maiaPersonalities', () => {
     expect(findMaiaWeightFile('maia-1500.pb.gz', searchDirs)).toBe(path.join(weightsDir, 'maia-1500.pb.gz'));
     expect(findMaiaWeightFile('maia-1200.pb.gz', searchDirs)).toBeUndefined();
     expect(findMaiaWeightFile('../evil.pb.gz', searchDirs)).toBeUndefined();
+  });
+
+  it('expose conditionnellement les 6 personnalités Gyal & Leela 9149 (.pb) uniquement si leur dossier weightsDirs est chargé', () => {
+    expect(GYAL_PERSONALITIES).toHaveLength(6);
+    for (const p of GYAL_PERSONALITIES) {
+      expect(p.dialect).toBe('lc0');
+      expect(p.collection).toBe('maia');
+      expect(p.weightFileName).toMatch(/\.pb$/);
+      const portraitAbs = path.resolve(__dirname, '../../web/public', p.portraitUrl.replace(/^\//, ''));
+      expect(fs.existsSync(portraitAbs), p.portraitUrl).toBe(true);
+      expect(fs.statSync(portraitAbs).size, p.portraitUrl).toBeGreaterThan(4096);
+    }
+
+    const root = makeTmpDir();
+    const bin = path.join(root, 'engines', 'lc0', 'lc0');
+    const gyalDir = path.join(root, 'custom-gyal');
+    fs.mkdirSync(path.dirname(bin), { recursive: true });
+    fs.mkdirSync(gyalDir, { recursive: true });
+    fs.writeFileSync(bin, '#!/bin/sh\necho uciok\n', { mode: 0o755 });
+    for (const p of GYAL_PERSONALITIES) {
+      fs.writeFileSync(path.join(gyalDir, p.weightFileName!), Buffer.from(`net-${p.id}`));
+    }
+
+    const withoutDir: EngineConfig = { id: 'lc0-1', name: 'Lc0', binaryPath: bin, args: [], dialect: 'lc0' };
+    expect(listAvailableMaiaPersonalities([withoutDir], root).filter((p) => p.id.startsWith('lc0-'))).toEqual([]);
+
+    const withDir: EngineConfig = { ...withoutDir, weightsDirs: [gyalDir] };
+    const gyalLoaded = listAvailableMaiaPersonalities([withDir], root).filter((p) => GYAL_PERSONALITIES.some((g) => g.id === p.id));
+    expect(gyalLoaded.map((p) => p.id)).toEqual(GYAL_PERSONALITIES.map((g) => g.id));
+    expect(findMaiaWeightFile('tinygyal-200000.pb', getMaiaSearchDirs(withDir, root))).toBe(path.join(gyalDir, 'tinygyal-200000.pb'));
+  });
+
+  it('applique go nodes 8 pour Mean Girl et recherche libre pour Bad Gyal (Furie)', async () => {
+    const root = makeTmpDir();
+    const gyalDir = path.join(root, 'gyal');
+    fs.mkdirSync(gyalDir, { recursive: true });
+    const meanPath = path.join(gyalDir, 'meangirl-swa-200000.pb');
+    const badPath = path.join(gyalDir, 'badgyal-128x10-swa-200000.pb');
+    fs.writeFileSync(meanPath, Buffer.from('fake-meangirl'));
+    fs.writeFileSync(badPath, Buffer.from('fake-badgyal'));
+
+    const fakeLc0 = path.join(root, 'fake-lc0-gyal.mjs');
+    fs.writeFileSync(fakeLc0, [
+      '#!/usr/bin/env node',
+      'import readline from "node:readline";',
+      'const rl = readline.createInterface({ input: process.stdin });',
+      'rl.on("line", (line) => {',
+      '  if (line === "uci") {',
+      '    console.log("id name Lc0 v0.32.1");',
+      '    console.log("option name WeightsFile type string default <autodiscover>");',
+      '    console.log("option name UCI_ShowWDL type check default false");',
+      '    console.log("uciok");',
+      '  } else if (line === "isready") {',
+      '    console.log("readyok");',
+      '  } else if (line.startsWith("go ")) {',
+      '    console.log("bestmove d2d4");',
+      '  } else if (line === "quit") {',
+      '    process.exit(0);',
+      '  }',
+      '});',
+    ].join('\n'), { mode: 0o755 });
+
+    const cfg: EngineConfig = { id: 'lc0-1', name: 'Lc0', binaryPath: fakeLc0, args: [], dialect: 'lc0', weightsDirs: [gyalDir] };
+    const sent: ServerMessage[] = [];
+    const orch = new EngineOrchestrator(
+      (id) => (id === 'lc0-1' ? cfg : undefined),
+      (m) => sent.push(m),
+      (_c, file) => (file === 'lc0-meangirl.txt'
+        ? [['WeightsFile', 'meangirl-swa-200000.pb'], ['UCI_ShowWDL', 'true']]
+        : [['WeightsFile', 'badgyal-128x10-swa-200000.pb'], ['UCI_ShowWDL', 'true']]),
+      root,
+    );
+
+    try {
+      await orch.handle({ type: 'engine.start', role: 'black', engineId: 'lc0-1', personality: 'lc0-meangirl.txt', options: {} });
+      await orch.handle({ type: 'engine.go', role: 'black', fen: 'startpos', moves: ['e2e4'], go: { movetime: 1500 } });
+      const meanLogs = sent
+        .filter((m): m is Extract<ServerMessage, { type: 'engine.log' }> => m.type === 'engine.log' && m.direction === 'out')
+        .map((m) => m.line);
+      expect(meanLogs).toContain(`setoption name WeightsFile value ${meanPath}`);
+      expect(meanLogs).toContain('go nodes 8');
+
+      sent.length = 0;
+      await orch.handle({ type: 'engine.start', role: 'black', engineId: 'lc0-1', personality: 'lc0-badgyal-200k.txt', options: {} });
+      await orch.handle({ type: 'engine.go', role: 'black', fen: 'startpos', moves: ['e2e4'], go: { movetime: 1500 } });
+      const badLogs = sent
+        .filter((m): m is Extract<ServerMessage, { type: 'engine.log' }> => m.type === 'engine.log' && m.direction === 'out')
+        .map((m) => m.line);
+      expect(badLogs).toContain(`setoption name WeightsFile value ${badPath}`);
+      expect(badLogs).toContain('go movetime 1500');
+    } finally {
+      await orch.dispose();
+    }
   });
 
   it('génère go nodes 1 et démarre Lc0/Maia sans rejeter UCI_LimitStrength/UCI_Elo', async () => {

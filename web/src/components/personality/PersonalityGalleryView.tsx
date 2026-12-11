@@ -204,7 +204,7 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
                   ['celebrity', `Célébrités (${celebCount})`],
                   ['fantasy', `Fantasy (${fantasyCount})`],
                   ['extreme', `Extrêmes (${extremeCount})`],
-                  ...(maiaCount > 0 ? [['maia', `Maia (${maiaCount})`] as const] : []),
+                  ...(maiaCount > 0 ? [['maia', `Réseaux Lc0 (${maiaCount})`] as const] : []),
                   ['cercle', `Le Cercle (${cercleCount})`],
                 ] as const).map(([val, label]) => (
                   <button
@@ -223,7 +223,7 @@ export function PersonalityGalleryView({ engines, duels, onChallengeOfficial, on
                   ['all', 'Tous moteurs'],
                   ['rodent4', `Rodent IV (${r4Count})`],
                   ['rodent5', `Rodent V (${r5Count})`],
-                  ...(lc0Count > 0 ? [['lc0', `Lc0 · Maia (${lc0Count})`] as const] : []),
+                  ...(lc0Count > 0 ? [['lc0', `Lc0 (${lc0Count})`] as const] : []),
                 ] as const).map(([val, label]) => (
                   <button
                     key={val}

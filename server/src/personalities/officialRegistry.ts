@@ -5,6 +5,7 @@ import { GRANDMASTER_PERSONALITIES } from './grandmasterPersonalities';
 import { CELEBRITY_PERSONALITIES } from './celebrityPersonalities';
 import { FANTASY_PERSONALITIES } from './fantasyPersonalities';
 import { MAIA_PERSONALITIES } from './maiaPersonalities';
+import { GYAL_PERSONALITIES } from './gyalPersonalities';
 import { EXTREME_PERSONALITIES } from './extremePersonalities';
 
 export type { OfficialPersonalitySpec };
@@ -16,6 +17,7 @@ export const OFFICIAL_SPECS: OfficialPersonalitySpec[] = [
   ...CELEBRITY_PERSONALITIES,
   ...FANTASY_PERSONALITIES,
   ...MAIA_PERSONALITIES,
+  ...GYAL_PERSONALITIES,
   ...EXTREME_PERSONALITIES,
 ];
 
@@ -64,7 +66,7 @@ export function listOfficialByDialect(dialect: EngineDialect): OfficialPersonali
 
 /** Sérialise un fichier UCI `.txt` complet pour une personnalité officielle. */
 export function renderOfficialPersonalityFile(spec: OfficialPersonalitySpec): string {
-  const engineLabel = spec.dialect === 'rodent4' ? 'Rodent IV' : spec.dialect === 'rodent5' ? 'Rodent V' : 'Lc0 (Maia)';
+  const engineLabel = spec.dialect === 'rodent4' ? 'Rodent IV' : spec.dialect === 'rodent5' ? 'Rodent V' : 'Lc0';
   const eloSummary = spec.unboundedStrength ? `${spec.elo} MAX (sans bridage)` : String(spec.elo);
   const lines = [
     `; Personnalité officielle MyChess — ${spec.name} (${spec.epithet})`,

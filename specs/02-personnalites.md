@@ -2,9 +2,9 @@
 
 > Périmètre : `server/src/personalities/`, `shared/src/{personality,personalityCodec}.ts`, `server/src/routes/apiRouter.ts` (`/personalities/*`, `/catalog/:dialect`).
 
-## 1. Galerie Officielle (160 Personnalités)
+## 1. Galerie Officielle (166 Personnalités)
 
-Le registre `server/src/personalities/officialRegistry.ts` expose **160 personnalités officielles uniques** (83 `rodent4`, 66 `rodent5`, 11 `lc0`), réparties en **6 collections** :
+Le registre `server/src/personalities/officialRegistry.ts` expose **166 personnalités officielles uniques** (83 `rodent4`, 66 `rodent5`, 17 `lc0`), réparties en **6 collections** :
 
 | Collection | `rodent4` | `rodent5` | `lc0` | Total | Plage Elo | `unboundedStrength` |
 |---|---:|---:|---:|---:|---|---:|
@@ -13,9 +13,9 @@ Le registre `server/src/personalities/officialRegistry.ts` expose **160 personna
 | `celebrity` (*Célébrités*) | 16 | 16 | — | **32** | 1160 – 2180 | 0 |
 | `fantasy` (*Fantasy & Sci-Fi*) | 6 | 6 | — | **12** | 1580 – 2520 | 0 |
 | `extreme` (*Archétypes Extrêmes*) | 8 | 8 | — | **16** | 1260 – 2180 | 0 |
-| `maia` (*Maia & Leela*) | — | — | 11 | **11** | 1100 – 3200 | 2 (`Leela T1`, `Leela T3`) |
+| `maia` (*Réseaux Lc0 : Maia, Leela & Gyal*) | — | — | 17 | **17** | 1000 – 3200 | 2 (`Leela T1`, `Leela T3`) |
 
-- Chaque fiche (`OfficialPersonalityMeta`) contient : `id`, `name`, `nickname`, `dialect`, `fileName`, `collection`, `elo` (fixe et verrouillé), `unboundedStrength?`, `portrait` (`.webp` `480×600` sous `web/public/portraits/`), `origin`, `temperamentTag`, `quote`, `bio`, `weakness`, `favoriteOpenings`, 4 jauges de style, `options`, et éventuellement `strictFavoriteOpenings` / `repertoireMaxPlies` / `weightFileName`.
+- Chaque fiche (`OfficialPersonalityMeta`) contient : `id`, `name`, `nickname`, `dialect`, `fileName`, `collection`, `elo` (fixe et verrouillé), `unboundedStrength?`, `portrait` (`.webp` `480×600` sous `web/public/portraits/`), `origin`, `temperamentTag`, `quote`, `bio`, `weakness`, `favoriteOpenings`, 4 jauges de style, `options`, et éventuellement `strictFavoriteOpenings` / `repertoireMaxPlies` / `weightFileName` / `lc0Nodes`.
 - **5 ligues** définies dans `PERSONALITY_LEAGUES` (`shared/src/personality.ts`) : *Initiés & Café* (`800–1199`), *Cercle & Club* (`1200–1599`), *Compétiteurs de Tournoi* (`1600–1999`), *Candidats & Maîtres* (`2000–2399`), *Grands Maîtres & Élite* (`2400+`).
 
 ## 2. Contrats HTTP & Atelier Sur-Mesure
@@ -36,13 +36,13 @@ Le registre `server/src/personalities/officialRegistry.ts` expose **160 personna
   - Gère `basic.ini` (Rodent IV) au format `Nom=fichier.txt` avec déduplication sur le nom.
 - **Rodent V** : les profils officiels imposent explicitement `hceWeight` et `nnueWeight` afin que les réglages de style s'expriment.
 
-## 3. Activation Conditionnelle Maia / Lc0
+## 3. Activation Conditionnelle Réseaux Lc0 (Maia, Leela & Gyal)
 
-Une personnalité de la collection `maia` (`maiaPersonalities.ts`) n'est exposée par `/api/personalities/official` et `PersonalityRepository.list()` que si **les deux** conditions suivantes sont remplies :
+Une personnalité de la collection `maia` (`maiaPersonalities.ts` et `gyalPersonalities.ts`) n'est exposée par `/api/personalities/official` et `PersonalityRepository.list()` que si **les deux** conditions suivantes sont remplies :
 1. Au moins un moteur `lc0` configuré dans `EngineStore` possède un binaire existant et exécutable (`X_OK`).
-2. Le fichier `weightFileName` (validé `^[a-z0-9._-]+\.pb\.gz$`, taille `> 0`) existe dans l'un des dossiers scannés par `getMaiaSearchDirs` : `<dataDir>/engines/lc0/weights`, `<dirname(binaryPath)>/weights`, `<dirname(options.WeightsFile)>` (si absolu et `!== '<autodiscover>'`), `~/.local/share/lc0`.
+2. Le fichier `weightFileName` (validé `^[a-z0-9._-]+\.pb(?:\.gz)?$`, tolérant `.pb` ↔ `.pb.gz`, taille `> 0`) existe dans l'un des dossiers scannés par `getMaiaSearchDirs` : `engine.weightsDirs` (dossiers configurés depuis l'interface), `<dataDir>/engines/lc0/weights`, `<dirname(binaryPath)>/weights`, `<dirname(options.WeightsFile)>` (si absolu et `!== '<autodiscover>'`), `~/.local/share/lc0`.
 
-À l'exécution (`EngineOrchestrator`), les 9 profils Maia (1100–1900) jouent avec `go nodes 1` et `UCI_ShowWDL = true` ; Leela T1 (2900) et Leela T3 (3200) ont `unboundedStrength: true` et jouent en recherche libre.
+À l'exécution (`EngineOrchestrator`), les 9 profils Maia (1100–1900) et **Tiny Gyal** (1000) jouent avec `go nodes 1`, **Mean Girl** (1450) avec `go nodes 8`, et **Leela 9149** (1750), **Bad Gyal (Rebelle)** (1850), **Bad Gyal (Furie)** (2050), **Good Gyal** (2250), **Leela T1** (2900) et **Leela T3** (3200) jouent en recherche libre.
 
 ## 4. Répertoire d'Ouvertures Favorites Serveur (`openingRepertoire.ts`)
 

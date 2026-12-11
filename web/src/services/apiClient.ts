@@ -37,7 +37,7 @@ export const api = {
   detectLc0: () => req<Lc0ProbeResult>('POST', '/engines/detect-lc0', {}),
   addEngine: (e: Omit<EngineConfig, 'id'>) => req<EngineConfig>('POST', '/engines', e),
   removeEngine: (id: string) => req<void>('DELETE', `/engines/${id}`),
-  updateEngine: (id: string, patch: Partial<Pick<EngineConfig, 'name' | 'dialect' | 'allOptions' | 'personalitiesDir' | 'options'>>) =>
+  updateEngine: (id: string, patch: Partial<Pick<EngineConfig, 'name' | 'dialect' | 'allOptions' | 'personalitiesDir' | 'weightsDirs' | 'options'>>) =>
     req<EngineConfig>('PATCH', `/engines/${id}`, patch),
   inspect: (id: string) => req<InspectResult>('POST', `/engines/${id}/inspect`, {}),
   getEngineInstallStatus: () => req<EngineInstallerSnapshot>('GET', '/engines/install/status'),

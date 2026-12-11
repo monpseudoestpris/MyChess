@@ -54,6 +54,26 @@ function parseOptionsRecord(raw: unknown): Record<string, string> | undefined {
   return out;
 }
 
+function parseWeightsDirs(raw: unknown): string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) throw new PathGuardError('Dossiers de poids invalides');
+  if (raw.length > 10) throw new PathGuardError('Maximum 10 dossiers de poids Lc0');
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') throw new PathGuardError('Chemin de dossier de poids invalide');
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    if (/[\r\n\0]/.test(trimmed)) throw new PathGuardError('Chemin de dossier de poids invalide');
+    if (!path.isAbsolute(trimmed)) throw new PathGuardError('Chemin absolu requis pour un dossier de poids');
+    const resolved = path.resolve(trimmed);
+    let st: fs.Stats;
+    try { st = fs.statSync(resolved); } catch { throw new PathGuardError(`Dossier de poids introuvable : ${resolved}`); }
+    if (!st.isDirectory()) throw new PathGuardError(`Ce chemin n'est pas un dossier : ${resolved}`);
+    if (!out.includes(resolved)) out.push(resolved);
+  }
+  return out;
+}
+
 function isHiddenOrSensitive(name: string): boolean {
   if (name.startsWith('.')) return true;
   const lower = name.toLowerCase();
@@ -140,12 +160,14 @@ export function createApiRouter(
   r.post('/engines', (req, res) => {
     const b = req.body as Partial<EngineConfig>;
     const options = parseOptionsRecord(b.options);
+    const weightsDirs = parseWeightsDirs(b.weightsDirs);
     const cfg = store.add({
       name: str(b.name, 'name'),
       binaryPath: str(b.binaryPath, 'binaryPath'),
       args: Array.isArray(b.args) ? b.args.map(String) : [],
       dialect: b.dialect ?? detectDialect(b.name, b.binaryPath),
       ...(b.personalitiesDir ? { personalitiesDir: b.personalitiesDir } : {}),
+      ...(weightsDirs && weightsDirs.length ? { weightsDirs } : {}),
       ...(b.allOptions ? { allOptions: true } : {}),
       ...(options && Object.entries(options).length ? { options } : {}),
     });
@@ -155,7 +177,7 @@ export function createApiRouter(
   r.delete('/engines/:id', (req, res) => { store.remove(req.params.id as string); res.status(204).end(); });
 
   r.patch('/engines/:id', (req, res) => {
-    const b = req.body as { name?: unknown; dialect?: unknown; allOptions?: unknown; personalitiesDir?: unknown; options?: unknown };
+    const b = req.body as { name?: unknown; dialect?: unknown; allOptions?: unknown; personalitiesDir?: unknown; weightsDirs?: unknown; options?: unknown };
     const patch: Partial<Omit<EngineConfig, 'id'>> = {};
     if (typeof b.name === 'string' && b.name.trim()) patch.name = b.name.trim();
     if (b.dialect !== undefined) {
@@ -164,6 +186,8 @@ export function createApiRouter(
     }
     if (typeof b.allOptions === 'boolean') patch.allOptions = b.allOptions;
     if (typeof b.personalitiesDir === 'string') patch.personalitiesDir = b.personalitiesDir;
+    const weightsDirs = parseWeightsDirs(b.weightsDirs);
+    if (weightsDirs !== undefined) patch.weightsDirs = weightsDirs;
     const options = parseOptionsRecord(b.options);
     if (options !== undefined) patch.options = options;
     res.json(store.update(req.params.id as string, patch));

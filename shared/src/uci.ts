@@ -8,6 +8,8 @@ export interface EngineConfig {
   args: string[];
   /** Dossier contenant personalities/ (par défaut: dossier du binaire) */
   personalitiesDir?: string;
+  /** Dossiers supplémentaires de poids neuronaux Lc0 (.pb / .pb.gz) */
+  weightsDirs?: string[];
   dialect: EngineDialect;
   /** Rodent V: lance le moteur avec l'argument `alloptions` */
   allOptions?: boolean;

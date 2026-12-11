@@ -28,5 +28,5 @@ export function leagueColorVar(league: PersonalityLeague): string {
 export function dialectLabel(dialect: OfficialPersonalityMeta['dialect']): string {
   if (dialect === 'rodent4') return 'Rodent IV';
   if (dialect === 'rodent5') return 'Rodent V';
-  return 'Lc0 · Maia';
+  return 'Lc0';
 }

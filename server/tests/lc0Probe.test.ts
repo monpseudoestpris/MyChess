@@ -107,4 +107,33 @@ describe('lc0Probe (Lc0 + Maia + ROCm)', () => {
 
     expect(store.list().filter((e) => e.dialect === 'lc0')).toHaveLength(1);
   });
+
+  it('scanne les poids .pb dans les dossiers weightsDirs configurés sur le moteur Lc0', async () => {
+    const root = makeTmpDir();
+    const store = new EngineStore(path.join(root, 'engines.json'));
+    const bin = path.join(root, 'engines', 'lc0', 'lc0');
+    const gyalDir = path.join(root, 'Gyal');
+    fs.mkdirSync(path.dirname(bin), { recursive: true });
+    fs.mkdirSync(gyalDir, { recursive: true });
+    fs.writeFileSync(bin, '#!/bin/sh\necho uciok\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(gyalDir, 'tinygyal-200000.pb'), Buffer.from('tiny'));
+    fs.writeFileSync(path.join(gyalDir, 'goodgyal-192x16-swa-200000.pb'), Buffer.from('good'));
+
+    store.add({ name: 'Lc0', binaryPath: bin, args: [], dialect: 'lc0', weightsDirs: [gyalDir] });
+
+    const res = await probeAndDetectLc0(store, root, {
+      autoRegister: false,
+      deps: {
+        detectRocmToolkit: () => false,
+        inspectBinary: async () => ({
+          identityName: 'Lc0 v0.32.1',
+          options: [{ name: 'Backend', type: 'combo', default: 'blas', vars: ['blas'] }],
+        }),
+      },
+    });
+
+    expect(res.configuredWeightsDirs).toEqual([gyalDir]);
+    expect(res.otherWeights).toContain('tinygyal-200000.pb');
+    expect(res.otherWeights).toContain('goodgyal-192x16-swa-200000.pb');
+  });
 });

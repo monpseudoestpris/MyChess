@@ -3,10 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { EngineConfig, OfficialPersonalityMeta } from '@rcg/shared';
 import type { OfficialPersonalitySpec } from './officialPersonalitiesR4';
+import { GYAL_PERSONALITIES } from './gyalPersonalities';
 
 const maia = (
   elo: number,
-  spec: Omit<OfficialPersonalitySpec, 'id' | 'fileName' | 'dialect' | 'portraitUrl' | 'collection' | 'elo' | 'weightFileName' | 'uciOptions'>,
+  spec: Omit<OfficialPersonalitySpec, 'id' | 'fileName' | 'dialect' | 'portraitUrl' | 'collection' | 'elo' | 'weightFileName' | 'lc0Nodes' | 'uciOptions'>,
 ): OfficialPersonalitySpec => {
   const weightFileName = `maia-${elo}.pb.gz`;
   return {
@@ -16,6 +17,7 @@ const maia = (
     collection: 'maia',
     elo,
     weightFileName,
+    lc0Nodes: 1,
     portraitUrl: `/portraits/maia/maia-${elo}.webp`,
     ...spec,
     uciOptions: {
@@ -209,14 +211,17 @@ export function isLc0EngineUp(cfg: EngineConfig): boolean {
   }
 }
 
-/** Retourne les dossiers candidats où chercher les fichiers `maia-<elo>.pb.gz`. */
+/** Retourne les dossiers candidats où chercher les fichiers de poids Lc0 (`.pb` / `.pb.gz`). */
 export function getMaiaSearchDirs(lc0Engine: EngineConfig, dataDir: string): string[] {
   const dirs: string[] = [];
   const push = (d: string | undefined) => {
-    if (!d) return;
+    if (!d || /[\r\n\0]/.test(d)) return;
     const resolved = path.resolve(d);
     if (!dirs.includes(resolved)) dirs.push(resolved);
   };
+  for (const extraDir of lc0Engine.weightsDirs ?? []) {
+    if (path.isAbsolute(extraDir)) push(extraDir);
+  }
   push(path.join(dataDir, 'engines', 'lc0', 'weights'));
   push(path.join(path.dirname(lc0Engine.binaryPath), 'weights'));
   const configuredWeights = lc0Engine.options?.WeightsFile;
@@ -227,20 +232,28 @@ export function getMaiaSearchDirs(lc0Engine: EngineConfig, dataDir: string): str
   return dirs;
 }
 
-/** Résout le chemin absolu d'un poids Lc0/Maia (`*.pb.gz`) s'il existe et est non vide (sans traversée de chemin). */
+export const LC0_WEIGHT_FILENAME_RE = /^[a-z0-9._-]+\.pb(?:\.gz)?$/i;
+
+/** Résout le chemin absolu d'un poids Lc0 (`.pb` ou `.pb.gz`) s'il existe et est non vide (sans traversée de chemin). */
 export function findMaiaWeightFile(weightFileName: string, searchDirs: readonly string[]): string | undefined {
-  if (!/^[a-z0-9._-]+\.pb\.gz$/i.test(weightFileName) || weightFileName.includes('..')) return undefined;
+  if (!LC0_WEIGHT_FILENAME_RE.test(weightFileName) || weightFileName.includes('..')) return undefined;
+  const altName = /\.pb\.gz$/i.test(weightFileName)
+    ? weightFileName.replace(/\.pb\.gz$/i, '.pb')
+    : `${weightFileName}.gz`;
+  const namesToTry = [weightFileName, altName];
   for (const dir of searchDirs) {
-    const candidate = path.join(dir, weightFileName);
-    try {
-      const st = fs.statSync(candidate);
-      if (st.isFile() && st.size > 0) return candidate;
-    } catch { /* absent */ }
+    for (const candidateName of namesToTry) {
+      const candidate = path.join(dir, candidateName);
+      try {
+        const st = fs.statSync(candidate);
+        if (st.isFile() && st.size > 0) return candidate;
+      } catch { /* absent */ }
+    }
   }
   return undefined;
 }
 
-/** Retourne uniquement les personnalités Maia dont Lc0 est installé/exécutable ET dont le fichier `.pb.gz` existe. */
+/** Retourne uniquement les personnalités Lc0 (Maia, Leela, Gyal) dont Lc0 est exécutable ET dont le fichier de poids existe. */
 export function listAvailableMaiaPersonalities(
   engines: readonly EngineConfig[],
   dataDir: string,
@@ -249,7 +262,7 @@ export function listAvailableMaiaPersonalities(
   if (!lc0) return [];
   const searchDirs = getMaiaSearchDirs(lc0, dataDir);
   const available: OfficialPersonalityMeta[] = [];
-  for (const spec of MAIA_PERSONALITIES) {
+  for (const spec of [...MAIA_PERSONALITIES, ...GYAL_PERSONALITIES]) {
     if (!spec.weightFileName) continue;
     if (findMaiaWeightFile(spec.weightFileName, searchDirs)) {
       const { uciOptions: _omit, ...meta } = spec;

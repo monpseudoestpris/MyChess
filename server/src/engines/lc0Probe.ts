@@ -134,7 +134,7 @@ function scanWeights(searchDirs: readonly string[]): {
     if (!fs.existsSync(dir)) continue;
     let hasAny = false;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isFile() || !/\.pb\.gz$/i.test(entry.name)) continue;
+      if (!entry.isFile() || !/\.pb(?:\.gz)?$/i.test(entry.name)) continue;
       const full = path.join(dir, entry.name);
       try {
         if (fs.statSync(full).size <= 0) continue;
@@ -142,7 +142,7 @@ function scanWeights(searchDirs: readonly string[]): {
         continue;
       }
       hasAny = true;
-      if (!/^maia-\d{4}\.pb\.gz$/i.test(entry.name)) {
+      if (!/^maia-\d{4}\.pb(?:\.gz)?$/i.test(entry.name)) {
         otherSet.add(entry.name);
         if (!preferredOtherPath || /t1-256x10/i.test(entry.name)) {
           preferredOtherPath = full;
@@ -188,6 +188,7 @@ export async function probeAndDetectLc0(
       missingMaiaElos: weights.missingMaiaElos,
       otherWeights: weights.otherWeights,
       weightsDirs: weights.activeDirs,
+      configuredWeightsDirs: configured?.weightsDirs ?? [],
     };
   }
 
@@ -237,6 +238,7 @@ export async function probeAndDetectLc0(
       missingMaiaElos: weights.missingMaiaElos,
       otherWeights: weights.otherWeights,
       weightsDirs: weights.activeDirs,
+      configuredWeightsDirs: engine?.weightsDirs ?? [],
     };
   } catch (err) {
     return {
@@ -251,6 +253,7 @@ export async function probeAndDetectLc0(
       missingMaiaElos: weights.missingMaiaElos,
       otherWeights: weights.otherWeights,
       weightsDirs: weights.activeDirs,
+      configuredWeightsDirs: configured?.weightsDirs ?? [],
       error: err instanceof Error ? err.message : 'Échec du test UCI de Lc0',
     };
   }

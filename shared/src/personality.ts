@@ -59,8 +59,10 @@ export interface OfficialPersonalityMeta {
   unboundedStrength?: boolean;
   /** Collection éditoriale à laquelle appartient la fiche ('cercle' par défaut). */
   collection?: 'cercle' | 'grandmaster' | 'celebrity' | 'fantasy' | 'maia' | 'extreme';
-  /** Nom du fichier de poids neuronal (.pb.gz) pour les personnalités Lc0 / Maia. */
+  /** Nom du fichier de poids neuronal (.pb ou .pb.gz) pour les personnalités Lc0 / Maia / Gyal. */
   weightFileName?: string;
+  /** Budget fixe de nœuds (`go nodes N`) pour les réseaux Lc0 calibrés (ex. 1 pour Maia/Tiny Gyal, 8 pour Mean Girl). */
+  lc0Nodes?: number;
   league: PersonalityLeague;
   temperament: string;
   temperamentTag: TemperamentTag;
