@@ -29,7 +29,7 @@ export function PgnFenModal({
   onClose,
 }: Props) {
   const effectiveMeta: PgnMetadata = useMemo(() => ({
-    event: 'Partie MyChess',
+    event: 'Partie SquareOne',
     ...(detectedOpening ? { eco: detectedOpening.eco, opening: detectedOpening.name } : {}),
     ...pgnMetadata,
   }), [detectedOpening, pgnMetadata]);

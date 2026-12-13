@@ -57,7 +57,7 @@ export function PinGate({ children }: PinGateProps) {
     <main className={styles.backdrop}>
       <section className={styles.card} aria-labelledby="pin-gate-title">
         <header className={styles.header}>
-          <span className={styles.kicker}>MyChess · Accès Réseau Local</span>
+          <span className={styles.kicker}>SquareOne · Accès Réseau Local</span>
           <h1 id="pin-gate-title" className={styles.title}>Code PIN requis</h1>
           <p className={styles.subtitle}>
             Saisissez le code affiché dans le terminal de la machine hôte pour accéder à l’échiquier.

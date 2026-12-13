@@ -71,7 +71,7 @@ export function renderOfficialPersonalityFile(spec: OfficialPersonalitySpec): st
   const engineLabel = spec.dialect === 'rodent4' ? 'Rodent IV' : spec.dialect === 'rodent5' ? 'Rodent V' : 'Lc0';
   const eloSummary = spec.unboundedStrength ? `${spec.elo} MAX (sans bridage)` : String(spec.elo);
   const lines = [
-    `; Personnalité officielle MyChess — ${spec.name} (${spec.epithet})`,
+    `; Personnalité officielle SquareOne — ${spec.name} (${spec.epithet})`,
     `; Moteur : ${engineLabel} · Elo fixe : ${eloSummary} · Tempérament : ${spec.temperament}`,
     ...(spec.dialect === 'lc0'
       ? []

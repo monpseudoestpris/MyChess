@@ -45,8 +45,8 @@ function escapeTagValue(value: string): string {
 
 export function buildPgnHeaders(meta: PgnMetadata = {}): Record<string, string> {
   const headers: Record<string, string> = {
-    Event: meta.event?.trim() || 'Partie MyChess',
-    Site: meta.site?.trim() || 'MyChess',
+    Event: meta.event?.trim() || 'Partie SquareOne',
+    Site: meta.site?.trim() || 'SquareOne',
     Date: meta.date?.trim() || todayPgnDate(),
     Round: '-',
     White: meta.white?.trim() || 'Blancs',

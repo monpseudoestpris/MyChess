@@ -196,7 +196,7 @@ export function generateOpponent(
     : [];
   const text = [
     `; Personnalité aléatoire « ${name} » (graine ${seed >>> 0}) — style : ${arch.label}`,
-    `; Moteur : ${dialect === 'rodent5' ? 'Rodent V' : 'Rodent IV'} — générée par MyChess`,
+    `; Moteur : ${dialect === 'rodent5' ? 'Rodent V' : 'Rodent IV'} — générée par SquareOne`,
     ...(book ? [`; Livre d'ouvertures : ${book.fileName}`] : []),
     ...lines.map(([n, v]) => `setoption name ${n} value ${v}`),
     ...bookOptions.map(([n, v]) => `setoption name ${n} value ${v}`),

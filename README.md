@@ -1,4 +1,4 @@
-# MyChess
+# SquareOne
 
 Application web **locale** (Node + React + Three.js) dans l'univers **Grand Cercle Contemporain** : jouer contre des moteurs UCI, s'entraîner (Bases `.si5`/`.si4`/`.pgn`, Ouvertures, Finales, Problèmes), suivre son **classement Elo fictif** sur une **courbe interactive** avec historique complet rejouable, et affronter **88 personnalités officielles uniques** (**26 Grands Maîtres historiques** embarqués dans Rodent IV/V dont Tal, Fischer, Kasparov, Alekhine, Morphy, Karpov, Anand + **62 Figures du Cercle** incluant **Beth Harmon 12 ans** à 1480 Elo et **Beth Harmon Niveau Max** sans bridage à 3000 MAX) dotées de portraits réalistes, biographies et Elos fixes. Affichage 2D ou 3D animé, flèches d'analyse en relief, plateaux et modèles de pièces extensibles.
 

@@ -1,7 +1,7 @@
-# DESIGN.md — Grand Cercle Contemporain (MyChess)
+# DESIGN.md — Grand Cercle Contemporain (SquareOne)
 
 ## 1. Intention & Mode
-MyChess est une interface d'échecs locale de précision et de caractère (*Operate + Experience*).
+SquareOne est une interface d'échecs locale de précision et de caractère (*Operate + Experience*).
 La direction **Grand Cercle Contemporain** marie la retenue d'un instrument de haute horlogerie et la chaleur feutrée d'un grand cercle d'échecs contemporain : l'échiquier et les portraits des 60 adversaires dominent la scène, tandis que les commandes se replient dans une géométrie sobre et sans bruit visuel.
 
 ## 2. Palette & Surfaces (Obsidienne & Or Champagne)

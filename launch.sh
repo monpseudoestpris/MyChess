@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lance MyChess en local (par défaut) ou sur le réseau local (--lan).
+# Lance SquareOne en local (par défaut) ou sur le réseau local (--lan).
 # Nettoie d'abord les anciens runs de CE projet (jamais les processus d'autres programmes).
 # Usage : ./launch.sh [options]
 #   --open                 ouvre le navigateur par défaut
@@ -95,7 +95,7 @@ listening_on() {  # $1 = port → affiche "pid commande" du processus qui écout
 
 stale="$(project_pids | sort -un | tr '\n' ' ')"
 if [ -n "${stale// /}" ]; then
-  echo "→ Nettoyage des anciens runs de MyChess (PID : ${stale})"
+  echo "→ Nettoyage des anciens runs de SquareOne (PID : ${stale})"
   # shellcheck disable=SC2086
   kill -TERM $stale 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do

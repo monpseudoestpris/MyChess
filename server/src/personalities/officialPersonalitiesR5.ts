@@ -585,7 +585,7 @@ export const OFFICIAL_PERSONALITIES_R5: OfficialPersonalitySpec[] = [
     temperamentTag: 'universel',
     quote: '« Au sommet, il ne reste que la vérité froide de la position. »',
     bio: 'Numéro un absolue du catalogue Rodent V, Valeria déploie la pleine puissance hybride du moteur. Précision implacable, instinct d’attaque léthal et technique de finale infaillible.',
-    weakness: 'Le défi ultime de MyChess : zéro concession, du premier au dernier coup.',
+    weakness: 'Le défi ultime de SquareOne : zéro concession, du premier au dernier coup.',
     favoriteOpenings: ['Sicilienne Najdorf', 'Ouverture Catalane'],
     metrics: { attack: 88, solidity: 92, complexity: 95, audacity: 78 },
     uciOptions: {

@@ -23,7 +23,7 @@ describe('pgnExport', () => {
     });
 
     expect(headers.Event).toBe('Partie Amicale');
-    expect(headers.Site).toBe('MyChess');
+    expect(headers.Site).toBe('SquareOne');
     expect(headers.WhiteElo).toBe('1450');
     expect(headers.BlackElo).toBe('2785');
     expect(headers.TimeControl).toBe('300+3');

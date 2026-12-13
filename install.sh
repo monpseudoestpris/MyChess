@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Script d'installation portable de MyChess sur Linux (Debian/Ubuntu, Fedora, Arch).
+# Script d'installation portable de SquareOne sur Linux (Debian/Ubuntu, Fedora, Arch).
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -7,7 +7,7 @@ ROOT="$(pwd -P)"
 
 usage() {
   cat <<'EOF'
-Script d'installation portable de MyChess sur Linux (Debian/Ubuntu, Fedora, Arch).
+Script d'installation portable de SquareOne sur Linux (Debian/Ubuntu, Fedora, Arch).
 Usage : ./install.sh [options]
   --minimal              socle + Node/build + Stockfish uniquement
   --cpu                  complet CPU : Stockfish, Rodent IV/V, Lc0 (OpenBLAS) + Maia & T1
@@ -89,7 +89,7 @@ if [ -z "$PROFILE" ]; then
     PROFILE="cpu"
   else
     echo "=================================================================="
-    echo " Installation de MyChess"
+    echo " Installation de SquareOne"
     echo "=================================================================="
     if has_amd_gpu; then
       echo "GPU AMD détecté sur cette machine."
@@ -266,7 +266,7 @@ fi
 
 echo ""
 echo "=================================================================="
-echo " MyChess est installé et prêt !"
+echo " SquareOne est installé et prêt !"
 echo "=================================================================="
 echo "  Lancer en local uniquement :"
 echo "    ./launch.sh --open"

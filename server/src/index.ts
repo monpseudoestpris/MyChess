@@ -172,7 +172,7 @@ if (isMain) {
     if (!lanMode) {
       console.log(`Serveur local sur http://${listenHost}:${port}`);
     } else {
-      console.log(`Serveur MyChess (LAN) prêt sur le port ${port} :`);
+      console.log(`Serveur SquareOne (LAN) prêt sur le port ${port} :`);
       console.log(`  Local : http://127.0.0.1:${port}`);
       const lanIps = listLanAddresses();
       for (const ip of lanIps) {
