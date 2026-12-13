@@ -110,8 +110,8 @@ export const ENGINE_CATALOG: readonly EngineCatalogEntry[] = [
     summary: 'Release Linux GitHub ou compilation native Go (alloptions activé automatiquement).',
     homepageUrl: 'https://github.com/nescitus/Rodent-V',
     installMethod: 'prebuilt-or-build',
-    requiredTools: ['tar', 'go'],
-    missingToolsHint: 'sudo apt install -y golang-go tar',
+    requiredTools: ['unzip', 'tar'],
+    missingToolsHint: 'sudo apt install -y unzip tar',
   },
   {
     id: 'lc0',
@@ -211,9 +211,13 @@ export function selectRodent5Asset(
     if (arch === 'arm64') {
       return linux.find((a) => /arm64|aarch64/i.test(a.name));
     }
+    const combinedBundle = candidates.find(
+      (a) => /\.(zip|tar\.gz|tgz|tar|7z)$/i.test(a.name) && !/win(dows|32|64)?|macos|darwin|osx|arm64|aarch64/i.test(a.name),
+    );
     return (
       linux.find((a) => /amd64|x86[-_]?64|x64/i.test(a.name))
       ?? linux.find((a) => !/arm64|aarch64|386|x86\b/i.test(a.name))
+      ?? combinedBundle
     );
   }
   if (platform === 'darwin') {

@@ -125,7 +125,10 @@ describe('EngineInstallerService', () => {
       },
       runCmd: async (bin, _args, opts) => {
         if (bin === 'make' && opts?.cwd) {
-          fs.writeFileSync(path.join(opts.cwd, 'rodent-iv'), FAKE_SCRIPT, { mode: 0o755 });
+          // Simule le Makefile upstream qui écrit ../mac/rodentIV hors de sources/
+          const macDir = path.join(path.dirname(opts.cwd), 'mac');
+          fs.mkdirSync(macDir, { recursive: true });
+          fs.writeFileSync(path.join(macDir, 'rodentIV'), FAKE_SCRIPT, { mode: 0o755 });
         }
         return { code: 0 };
       },
@@ -178,6 +181,53 @@ describe('EngineInstallerService', () => {
     expect(done.phase).toBe('done');
     expect(done.installedEngine?.dialect).toBe('rodent5');
     expect(done.installedEngine?.allOptions).toBe(true);
+  });
+
+  it('installe Rodent V depuis une archive combinée release-1-2.zip en choisissant le binaire principal + nets/books', async () => {
+    const root = makeTmpDir();
+    const store = new EngineStore(path.join(root, 'engines.json'));
+    const installRoot = path.join(root, 'engines');
+
+    const service = new EngineInstallerService(store, installRoot, undefined, {
+      detectTools: () => ALL_TOOLS,
+      fetchJson: async () => ({
+        tag_name: 'Rodent_v_1.2',
+        assets: [
+          { name: 'release-1-2.zip', browser_download_url: 'https://github.com/nescitus/Rodent-V/releases/download/Rodent_v_1.2/release-1-2.zip' },
+        ],
+      }) as never,
+      downloadFile: async (_url, destFile) => {
+        fs.writeFileSync(destFile, 'fake-zip');
+        return { bytesDownloaded: 8 };
+      },
+      extractArchive: async (_archivePath, destDir) => {
+        const bundle = path.join(destDir, 'release-1-2');
+        fs.mkdirSync(path.join(bundle, 'personalities'), { recursive: true });
+        fs.mkdirSync(path.join(bundle, 'nets'), { recursive: true });
+        fs.mkdirSync(path.join(bundle, 'books'), { recursive: true });
+        fs.writeFileSync(path.join(bundle, 'rodent_v_1.2_Tal_testers'), '#!/bin/sh\necho "id name WrongTalTesters"\n', { mode: 0o755 });
+        fs.writeFileSync(path.join(bundle, 'rodent_v_1.2'), '#!/bin/sh\necho "id name Rodent V 1.2"\necho "uciok"\n', { mode: 0o755 });
+        fs.writeFileSync(path.join(bundle, 'nets', 'rodent_4kb_768hl_8ob_v2.bin'), Buffer.alloc(16));
+        fs.writeFileSync(path.join(bundle, 'books', 'empty.bin'), Buffer.alloc(16));
+        fs.writeFileSync(path.join(bundle, 'personalities', 'rodent.txt'), 'setoption name hceWeight value 0\n');
+        return { totalBytes: 128, fileCount: 5 };
+      },
+      verifyUci: async (binPath, args) => {
+        expect(args).toEqual(['alloptions']);
+        expect(fs.readFileSync(binPath, 'utf8')).toContain('Rodent V 1.2');
+        return { name: 'Rodent V 1.2 AVX2' };
+      },
+    });
+
+    service.startInstall({ engineId: 'rodent5' });
+    const done = await waitForTerminal(service, 'rodent5');
+
+    expect(done.phase).toBe('done');
+    expect(done.installedEngine?.dialect).toBe('rodent5');
+    expect(done.installedEngine?.allOptions).toBe(true);
+    expect(fs.existsSync(path.join(installRoot, 'rodent5', 'nets', 'rodent_4kb_768hl_8ob_v2.bin'))).toBe(true);
+    expect(fs.existsSync(path.join(installRoot, 'rodent5', 'books', 'empty.bin'))).toBe(true);
+    expect(fs.existsSync(path.join(installRoot, 'rodent5', 'personalities', 'rodent.txt'))).toBe(true);
   });
 
   it('installe Lc0 avec ses poids sélectionnés (Maia + T1 + T3) et configure WeightsFile', async () => {

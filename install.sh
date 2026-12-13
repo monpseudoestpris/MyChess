@@ -127,7 +127,7 @@ install_system_deps() {
 
   case "$pm" in
     apt)
-      local pkgs=(git curl ca-certificates zstd p7zip-full tar xz-utils)
+      local pkgs=(git curl ca-certificates zstd p7zip-full tar unzip xz-utils)
       if [ "$PROFILE" = "cpu" ] || [ "$PROFILE" = "rocm" ]; then
         pkgs+=(build-essential golang-go meson ninja-build pkg-config libopenblas-dev zlib1g-dev pciutils)
       fi
@@ -143,7 +143,7 @@ install_system_deps() {
       fi
       ;;
     dnf)
-      local pkgs=(git curl ca-certificates zstd p7zip p7zip-plugins tar xz)
+      local pkgs=(git curl ca-certificates zstd p7zip p7zip-plugins tar unzip xz)
       if [ "$PROFILE" = "cpu" ] || [ "$PROFILE" = "rocm" ]; then
         pkgs+=(gcc-c++ make golang meson ninja-build pkgconf-pkg-config openblas-devel zlib-devel pciutils)
       fi
@@ -156,7 +156,7 @@ install_system_deps() {
       run_privileged dnf install -y "${pkgs[@]}"
       ;;
     pacman)
-      local pkgs=(git curl ca-certificates zstd p7zip tar xz)
+      local pkgs=(git curl ca-certificates zstd p7zip tar unzip xz)
       if [ "$PROFILE" = "cpu" ] || [ "$PROFILE" = "rocm" ]; then
         pkgs+=(base-devel go meson ninja pkgconf openblas zlib pciutils)
       fi
@@ -170,7 +170,7 @@ install_system_deps() {
       ;;
     *)
       echo "⚠ Gestionnaire de paquets non reconnu (apt/dnf/pacman absent)."
-      echo "  Assurez-vous d'avoir installé : node >= 18 (22 LTS recommandé), npm, git, curl, zstd, 7z."
+      echo "  Assurez-vous d'avoir installé : node >= 18 (22 LTS recommandé), npm, git, curl, zstd, unzip, 7z."
       if [ "$PROFILE" != "minimal" ]; then
         echo "  Pour Rodent/Lc0 : g++, make, go, meson, ninja, pkg-config, openblas, zlib."
       fi

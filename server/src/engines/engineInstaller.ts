@@ -126,15 +126,29 @@ function isElfOrScriptBinary(filePath: string): boolean {
   }
 }
 
-function findBinaryInDir(dir: string, namePattern: RegExp): string | undefined {
-  const files = walkFiles(dir, 5).filter((f) => {
+function findBinariesInDir(dir: string): string[] {
+  return walkFiles(dir, 5).filter((f) => {
     const base = path.basename(f);
     if (/\.(txt|md|pdf|ini|bin|nnue|pgn|exe|dll|so|a|o|c|cpp|h|hpp|go|mod|sum|sh|bat|zip|tar|gz|7z)$/i.test(base)) {
       return false;
     }
     return isElfOrScriptBinary(f);
   });
+}
+
+function findBinaryInDir(dir: string, namePattern: RegExp): string | undefined {
+  const files = findBinariesInDir(dir);
   return files.find((f) => namePattern.test(path.basename(f))) ?? files[0];
+}
+
+/** Sélectionne le binaire principal Rodent V dans un bundle multi-variantes (en évitant _Tal / _testers). */
+function findPrimaryRodent5Binary(dir: string): string | undefined {
+  const files = findBinariesInDir(dir).filter((f) => /rodent/i.test(path.basename(f)));
+  if (files.length === 0) return findBinaryInDir(dir, /rodent/i);
+  const primary = files
+    .filter((f) => !/(^|[_-])(tal|testers?)\b/i.test(path.basename(f)))
+    .sort((a, b) => path.basename(a).length - path.basename(b).length);
+  return primary[0] ?? files.sort((a, b) => path.basename(a).length - path.basename(b).length)[0];
 }
 
 function copyDirRecursive(src: string, dest: string): void {
@@ -495,7 +509,8 @@ export class EngineInstallerService {
       log(`Compilation dans ${buildDir} (make -j${jobs})…`);
       await this.deps.runCmd('make', [`-j${jobs}`], { cwd: buildDir, signal, onLog: log, timeoutMs: 300_000 });
 
-      const builtBin = findBinaryInDir(buildDir, /^rodent/i);
+      // Le Makefile upstream écrit EXENAME=../mac/rodentIV en dehors de sources/.
+      const builtBin = findBinaryInDir(buildDir, /^rodent/i) ?? findBinaryInDir(srcExtracted, /^rodent/i);
       if (!builtBin) {
         throw new Error('Compilation terminée mais binaire Rodent IV introuvable');
       }
@@ -542,6 +557,8 @@ export class EngineInstallerService {
 
       const destBinary = path.join(engineDir, 'rodent-v');
       const personalitiesDir = path.join(engineDir, 'personalities');
+      const booksDir = path.join(engineDir, 'books');
+      const netsDir = path.join(engineDir, 'nets');
 
       if (releaseAsset) {
         const dlPath = path.join(tmpDir, path.basename(releaseAsset.name));
@@ -558,11 +575,29 @@ export class EngineInstallerService {
           const extracted = path.join(tmpDir, 'extracted');
           update({ phase: 'extracting', stepLabel: 'Extraction de Rodent V…', progress: 80 });
           await this.deps.extractArchive(dlPath, extracted, { signal, onLog: log });
-          const bin = findBinaryInDir(extracted, /rodent/i);
+          const bin = findPrimaryRodent5Binary(extracted);
           if (!bin) throw new Error('Binaire Rodent V introuvable dans l’archive');
           fs.copyFileSync(bin, destBinary);
           const persSrc = findSubdirByName(extracted, 'personalities');
-          if (persSrc) copyDirRecursive(persSrc, personalitiesDir);
+          if (persSrc) {
+            copyDirRecursive(persSrc, personalitiesDir);
+            log(`Personnalités copiées dans ${personalitiesDir}`);
+          }
+          const netsSrc = findSubdirByName(extracted, 'nets');
+          if (netsSrc) {
+            copyDirRecursive(netsSrc, netsDir);
+            log(`Réseaux NNUE copiés dans ${netsDir}`);
+          }
+          const booksSrc = findSubdirByName(extracted, 'books');
+          if (booksSrc) {
+            copyDirRecursive(booksSrc, booksDir);
+            log(`Livres d'ouvertures copiés dans ${booksDir}`);
+          }
+          for (const f of walkFiles(extracted, 3)) {
+            if (f.toLowerCase().endsWith('.nnue')) {
+              fs.copyFileSync(f, path.join(engineDir, path.basename(f)));
+            }
+          }
         } else {
           fs.copyFileSync(dlPath, destBinary);
         }
@@ -602,6 +637,7 @@ export class EngineInstallerService {
         dialect: 'rodent5',
         allOptions: true,
         ...(fs.existsSync(personalitiesDir) ? { personalitiesDir } : {}),
+        ...(fs.existsSync(booksDir) ? { booksDir } : {}),
       };
     } finally {
       try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* noop */ }

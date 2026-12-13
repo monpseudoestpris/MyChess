@@ -48,6 +48,9 @@ describe('engineCatalog', () => {
       { name: 'rodent-v-linux-amd64.tar.gz', browser_download_url: 'https://github.com/l' },
     ];
     expect(selectRodent5Asset(assets, 'linux', 'x64')?.name).toBe('rodent-v-linux-amd64.tar.gz');
+    expect(selectRodent5Asset([{ name: 'release-1-2.zip', browser_download_url: 'https://github.com/r' }], 'linux', 'x64')?.name).toBe('release-1-2.zip');
+    expect(selectRodent5Asset([{ name: 'release-1-2.zip', browser_download_url: 'https://github.com/r' }], 'linux', 'arm64')).toBeUndefined();
+    expect(selectRodent5Asset([{ name: 'rodent-v-windows-amd64.zip', browser_download_url: 'https://github.com/w' }], 'linux', 'x64')).toBeUndefined();
     expect(getLc0WeightsForPacks(['maia'])).toHaveLength(9);
     expect(getLc0WeightsForPacks(['t1', 't3'])).toHaveLength(2);
     expect(getLc0WeightsForPacks(['maia', 't1', 't3'])).toHaveLength(11);
