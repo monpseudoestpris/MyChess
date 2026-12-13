@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { ClientMessage, ServerMessage } from '@rcg/shared';
+import type { ClientMessage, EngineConfig, ServerMessage } from '@rcg/shared';
 import { EngineOrchestrator } from '../match/engineOrchestrator';
 import { GameReviewer } from '../analysis/gameReviewer';
 import type { EngineStore } from '../storage/engineStore';
@@ -23,14 +23,16 @@ export function attachWebSocket(
 
   wss.on('connection', (ws: WebSocket) => {
     const send = (m: ServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
-    const orch = new EngineOrchestrator((id) => store.get(id), send, (cfg, file) => {
+    const loadPersonality = (cfg: EngineConfig, file: string): Array<[string, string]> => {
       const engineDir = store.personalitiesDirFor(cfg);
       const repo = createEnginePersonalityRepo(appPersonalitiesDir, cfg, engineDir);
       const out: Array<[string, string]> = [];
       for (const l of parsePersonality(repo.read(file)).lines) if (l.kind === 'option') out.push([l.name, l.value]);
       return out;
-    }, path.dirname(appPersonalitiesDir));
-    const reviewer = new GameReviewer((id) => store.get(id), send);
+    };
+    const orch = new EngineOrchestrator((id) => store.get(id), send, loadPersonality, path.dirname(appPersonalitiesDir));
+    const reviewer = new GameReviewer((id) => store.get(id), send, { loadPersonality });
+    const styleReviewer = new GameReviewer((id) => store.get(id), send, { loadPersonality });
     // Sérialise les messages de partie pour préserver l'ordre ; les contrôles de bilan
     // restent hors file bloquante pour permettre une annulation immédiate (`review.stop`).
     let chain: Promise<void> = Promise.resolve();
@@ -38,11 +40,13 @@ export function attachWebSocket(
       let msg: ClientMessage;
       try { msg = JSON.parse(data.toString()) as ClientMessage; } catch { return; }
       if (msg.type === 'review.start') {
-        void reviewer.start(msg);
+        if (msg.slot === 'style') void styleReviewer.start(msg);
+        else void reviewer.start(msg);
         return;
       }
       if (msg.type === 'review.stop') {
         void reviewer.stop(msg.reviewId);
+        void styleReviewer.stop(msg.reviewId);
         return;
       }
       chain = chain.then(async () => {
@@ -55,6 +59,7 @@ export function attachWebSocket(
     ws.on('close', () => {
       void orch.dispose();
       void reviewer.dispose();
+      void styleReviewer.dispose();
     });
   });
   return wss;

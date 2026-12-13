@@ -623,16 +623,27 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
     startGame();
   }, [random, startGame]);
 
+  const pauseGame = useCallback((): boolean => {
+    if (phaseRef.current !== 'running') return false;
+    if (thinkingRef.current) { ws.send({ type: 'engine.halt', role: thinkingRef.current }); thinkingRef.current = null; setThinking(null); }
+    setClock((c) => pause(c, Date.now()));
+    setPhase('paused');
+    return true;
+  }, [ws]);
+
+  const resumeGame = useCallback((): void => {
+    if (phaseRef.current !== 'paused') return;
+    if (usesClockRef.current) setClock((c) => clockStart(c, turnAt(gameRef.current), Date.now()));
+    setPhase('running');
+  }, []);
+
   const togglePause = useCallback(() => {
     if (phaseRef.current === 'running') {
-      if (thinkingRef.current) { ws.send({ type: 'engine.halt', role: thinkingRef.current }); thinkingRef.current = null; setThinking(null); }
-      setClock((c) => pause(c, Date.now()));
-      setPhase('paused');
+      pauseGame();
     } else if (phaseRef.current === 'paused') {
-      if (usesClockRef.current) setClock((c) => clockStart(c, turnAt(gameRef.current), Date.now()));
-      setPhase('running');
+      resumeGame();
     }
-  }, [ws]);
+  }, [pauseGame, resumeGame]);
 
   const stopGame = useCallback(() => {
     clearMoveCheckPending();
@@ -853,7 +864,7 @@ export function useChessApp(analysisGameOverride?: GameState | null, suppressMov
     moveCheckEnabled, setMoveCheckEnabled, moveChecking, pendingMoveWarning, pendingMove,
     status: forcedResult ?? statusAt(game), usesClock,
     actions: {
-      startGame, drawRandom, startRandomGame, togglePause, stopGame, resign, humanMove, undoMove, loadGame,
+      startGame, drawRandom, startRandomGame, pauseGame, resumeGame, togglePause, stopGame, resign, humanMove, undoMove, loadGame,
       confirmPendingMove, cancelPendingMove,
       requestHint, clearHint,
       gotoPly: (p: number) => { clearMoveCheckPending(); setGame(gotoPly(gameRef.current, p)); },

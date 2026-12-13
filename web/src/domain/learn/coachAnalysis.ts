@@ -1,6 +1,7 @@
 import {
   scoreToPlayerCp,
   scoreToWinPercent,
+  type CoachPersonaProfile,
   type PieceColor,
   type PlyEval,
   type UciScore,
@@ -34,6 +35,18 @@ export interface CoachRiskItem {
   readonly pvSan?: string[];
 }
 
+export interface CoachGmStyleChoice {
+  readonly personaId: string;
+  readonly personaName: string;
+  readonly uci: string;
+  readonly san: string;
+  readonly pvUci: string[];
+  readonly pvSan: string[];
+  readonly matchesPlayed: boolean;
+  readonly differsFromObjective: boolean;
+  readonly commentary: string;
+}
+
 export interface CoachMoveFeedback {
   readonly ply: number;
   readonly moveNumber: number;
@@ -54,6 +67,10 @@ export interface CoachMoveFeedback {
   readonly alternatives: readonly CoachAlternative[];
   readonly risks: readonly CoachRiskItem[];
   readonly shouldPause: boolean;
+  readonly coachPersonaId?: string | null;
+  readonly coachPersonaName?: string;
+  readonly coachPortraitUrl?: string;
+  readonly gmStyleChoice?: CoachGmStyleChoice;
 }
 
 export const COACH_VERDICT_META: Readonly<Record<CoachVerdict, { label: string; nag: string }>> = {
@@ -159,6 +176,87 @@ function buildRisks(params: {
   return risks.slice(0, 4);
 }
 
+function buildGmStyleChoice(params: {
+  persona: CoachPersonaProfile;
+  fenBefore: string;
+  playedUci: string;
+  bestMoveUci?: string;
+  bestAltSan?: string;
+  gmEvalBefore?: PlyEval | null;
+}): CoachGmStyleChoice | undefined {
+  const { persona, fenBefore, playedUci, bestMoveUci, bestAltSan, gmEvalBefore } = params;
+  if (!gmEvalBefore) return undefined;
+  const topLine = gmEvalBefore.lines[0];
+  const gmPv = topLine?.pv && topLine.pv.length > 0
+    ? topLine.pv
+    : (gmEvalBefore.bestMove ? [gmEvalBefore.bestMove] : []);
+  const gmBestUci = gmEvalBefore.bestMove ?? gmPv[0];
+  if (!gmBestUci) return undefined;
+
+  const fullPv = gmPv[0] === gmBestUci ? gmPv : [gmBestUci, ...gmPv];
+  const pvSan = pvToSan(fenBefore, fullPv, 10);
+  const gmSan = pvSan[0] ?? gmBestUci;
+  const matchesPlayed = gmBestUci === playedUci;
+  const differsFromObjective = Boolean(bestMoveUci && gmBestUci !== bestMoveUci);
+
+  let commentary: string;
+  if (matchesPlayed && differsFromObjective) {
+    commentary = `${persona.offlineVoice.styleMatchPraise} (${gmSan} était aussi mon choix instinctif, même si Stockfish préfère ${bestAltSan ?? 'une autre suite'}).`;
+  } else if (matchesPlayed) {
+    commentary = `${persona.offlineVoice.styleMatchPraise} : calcul objectif et instinct convergent sur ${gmSan}.`;
+  } else if (differsFromObjective) {
+    commentary = `${persona.offlineVoice.styleDivergenceIntro} : dans mon style, j’aurais regardé ${gmSan} (tandis que Stockfish recommande objectivement ${bestAltSan ?? gmSan}).`;
+  } else {
+    commentary = `Mon regard rejoint Stockfish ici : ${gmSan} s’imposait.`;
+  }
+
+  return {
+    personaId: persona.id,
+    personaName: persona.name,
+    uci: gmBestUci,
+    san: gmSan,
+    pvUci: fullPv,
+    pvSan,
+    matchesPlayed,
+    differsFromObjective,
+    commentary,
+  };
+}
+
+function buildPersonalizedSummary(params: {
+  persona: CoachPersonaProfile;
+  verdict: CoachVerdict;
+  playedSan: string;
+  bestAltSan?: string;
+  isBestAltPlayed: boolean;
+  openingPrefix: string;
+  cpLoss: number;
+  allowedMate: boolean;
+}): string {
+  const { persona, verdict, playedSan, bestAltSan, isBestAltPlayed, openingPrefix, cpLoss, allowedMate } = params;
+  const v = persona.offlineVoice;
+  const lossTag = `−${(cpLoss / 100).toFixed(2)}`;
+  if (verdict === 'best') {
+    return `${openingPrefix}${v.bestPrefix} ${playedSan} est le meilleur coup de la position.`;
+  }
+  if (verdict === 'excellent') {
+    return `${openingPrefix}${playedSan} est excellent. ${v.solidNote}${bestAltSan && !isBestAltPlayed ? ` (${bestAltSan} restait la ligne principale).` : ''}`;
+  }
+  if (verdict === 'good') {
+    return `${openingPrefix}${playedSan} est jouable. ${v.solidNote}${bestAltSan && !isBestAltPlayed ? ` ${bestAltSan} était un peu plus précis.` : ''}`;
+  }
+  if (verdict === 'inaccuracy') {
+    return `${openingPrefix}${v.inaccuracyLead} ${playedSan} est une imprécision (${lossTag}).${bestAltSan ? ` ${bestAltSan} gardait mieux le fil.` : ''}`;
+  }
+  if (verdict === 'mistake') {
+    return `${openingPrefix}${v.mistakeLead} ${playedSan} est une erreur (${lossTag}).${bestAltSan ? ` Il fallait préférer ${bestAltSan}.` : ''}`;
+  }
+  if (allowedMate) {
+    return `${openingPrefix}${v.blunderLead} ${playedSan} permet un mat forcé !${bestAltSan ? ` ${bestAltSan} sauvait la position.` : ''}`;
+  }
+  return `${openingPrefix}${v.blunderLead} ${playedSan} est une grosse gaffe (${lossTag}).${bestAltSan ? ` ${bestAltSan} était nettement meilleur.` : ''}`;
+}
+
 export function buildCoachMoveFeedback(params: {
   ply: number;
   side: PieceColor;
@@ -169,8 +267,22 @@ export function buildCoachMoveFeedback(params: {
   evalBefore: PlyEval;
   evalAfter: PlyEval;
   opening?: OpeningEntry | null;
+  coachPersona?: CoachPersonaProfile | null;
+  gmEvalBefore?: PlyEval | null;
 }): CoachMoveFeedback {
-  const { ply, side, playedUci, playedSan, fenBefore, fenAfter, evalBefore, evalAfter, opening } = params;
+  const {
+    ply,
+    side,
+    playedUci,
+    playedSan,
+    fenBefore,
+    fenAfter,
+    evalBefore,
+    evalAfter,
+    opening,
+    coachPersona,
+    gmEvalBefore,
+  } = params;
   const moveNumber = Math.ceil(ply / 2);
 
   const scoreBefore = evalBefore.score ?? evalBefore.lines[0]?.score;
@@ -221,7 +333,18 @@ export function buildCoachMoveFeedback(params: {
   const openingPrefix = opening && ply <= 16 ? `${opening.name} (${opening.eco}) — ` : '';
 
   let summary: string;
-  if (verdict === 'best') {
+  if (coachPersona) {
+    summary = buildPersonalizedSummary({
+      persona: coachPersona,
+      verdict,
+      playedSan,
+      bestAltSan: bestAlt?.san,
+      isBestAltPlayed: Boolean(bestAlt?.isPlayed),
+      openingPrefix,
+      cpLoss,
+      allowedMate,
+    });
+  } else if (verdict === 'best') {
     summary = `${openingPrefix}${playedSan} est le meilleur coup de la position !`;
   } else if (verdict === 'excellent') {
     summary = `${openingPrefix}${playedSan} est excellent (presque aussi fort que ${bestAlt?.san ?? 'la ligne principale'}).`;
@@ -240,6 +363,17 @@ export function buildCoachMoveFeedback(params: {
   if (ply <= 12 && verdict !== 'blunder' && centerAfter.verdict === (side === 'w' ? 'white' : 'black')) {
     summary += ' Bon contrôle du centre.';
   }
+
+  const gmStyleChoice = coachPersona
+    ? buildGmStyleChoice({
+        persona: coachPersona,
+        fenBefore,
+        playedUci,
+        bestMoveUci,
+        bestAltSan: bestAlt?.san,
+        gmEvalBefore,
+      })
+    : undefined;
 
   const meta = COACH_VERDICT_META[verdict];
   return {
@@ -261,5 +395,13 @@ export function buildCoachMoveFeedback(params: {
     alternatives,
     risks,
     shouldPause: verdict === 'inaccuracy' || verdict === 'mistake' || verdict === 'blunder',
+    ...(coachPersona
+      ? {
+          coachPersonaId: coachPersona.id,
+          coachPersonaName: coachPersona.name,
+          coachPortraitUrl: coachPersona.portraitUrl,
+        }
+      : {}),
+    ...(gmStyleChoice ? { gmStyleChoice } : {}),
   };
 }

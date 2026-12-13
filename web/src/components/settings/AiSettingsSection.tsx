@@ -3,6 +3,7 @@ import {
   AI_LOCATION_PRESETS,
   AI_MODEL_PRESETS,
   AI_VOICE_PRESETS,
+  DEFAULT_AI_MODEL,
   type AiAuthMode,
   type AiConfigPatch,
   type AiStatusResponse,
@@ -63,7 +64,7 @@ export function AiSettingsSection({ status, onSave, onTest, onTestVoice }: Props
         authMode,
         project: project.trim() || null,
         location: location.trim() || 'global',
-        model: effectiveModel || 'gemini-4-hydrogen',
+        model: effectiveModel || DEFAULT_AI_MODEL,
         voiceEnabled,
         voiceName,
       };
@@ -160,7 +161,7 @@ export function AiSettingsSection({ status, onSave, onTest, onTestVoice }: Props
           checked={enabled}
           onChange={(e) => setEnabled(e.target.checked)}
         />
-        <span>Activer le Prof d'échecs IA (Coach, Bilan, Discussion, Indices sans spoiler, Commentaires en direct)</span>
+        <span>Activer le Prof d'échecs IA (Coach, Bilan, Discussion, Indices sans spoiler, Commentaire à la demande)</span>
       </label>
 
       <div className={styles.grid}>
@@ -186,7 +187,7 @@ export function AiSettingsSection({ status, onSave, onTest, onTestVoice }: Props
             type="text"
             value={project}
             disabled={status.fromRuntimeVars.project}
-            placeholder="ex. mon-projet-mychess"
+            placeholder="ex. mon-projet-squareone"
             onChange={(e) => setProject(e.target.value)}
           />
         </label>
@@ -239,10 +240,18 @@ export function AiSettingsSection({ status, onSave, onTest, onTestVoice }: Props
             className={styles.input}
             type="text"
             value={customModel}
-            placeholder="ex. gemini-4-hydrogen"
+            placeholder={`ex. ${DEFAULT_AI_MODEL}`}
             onChange={(e) => setCustomModel(e.target.value)}
           />
         </label>
+      )}
+
+      {/^gemini-4/i.test(effectiveModel) && (
+        <p className={styles.hint}>
+          Note : les modèles Gemini 4 sont plus profonds mais plus lents (préfère{' '}
+          <strong>Gemini 3.8 Flash</strong> ou <strong>Gemini 3.5 Flash Lite</strong> pour des réponses rapides). En
+          partie, le bouton <strong>Commenter</strong> met automatiquement la partie en pause pendant l'analyse.
+        </p>
       )}
 
       <div className={styles.field}>

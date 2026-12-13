@@ -4,13 +4,13 @@
 
 ## 1. Bilan de Partie Stockfish (`GameReviewer` & `shared/src/review.ts`)
 
-- **Canal** : WebSocket `/ws` (`review.start` / `review.stop` hors file bloquante → `review.started`, `review.ply`, `review.done`, `review.error`).
+- **Canal** : WebSocket `/ws` (`review.start` / `review.stop` hors file bloquante → `review.started`, `review.ply`, `review.done`, `review.error`). Accepte les champs optionnels `personality?: string` (fichier `.txt` confiné) et `slot?: 'primary' | 'style'` (double instance `GameReviewer` pour exécuter des sondes de style en parallèle sans interrompre l'analyse principale).
 - **Presets & réglages** (`MAX_REVIEW_PLIES = 500`) :
   - `fast` : profondeur `12`, `MultiPV 1`, max `450 ms`/pli.
   - `balanced` (défaut) : profondeur `16`, `MultiPV 2`, max `900 ms`/pli.
   - `deep` : profondeur `20`, `MultiPV 2`, max `1800 ms`/pli.
   - Mode temps par coup : `timePerPlyMs ∈ [100, 30 000]` ms (pilules UI `200/500/1000/2000/5000`, défaut `800 ms`, exécuté via `go movetime`), `multipv ∈ [1, 4]` (défaut UI `3`), persistés dans `mychess.reviewPrefs.v1`.
-- **Options UCI forcées** : `UCI_LimitStrength = false`, `UCI_ShowWDL = true`, `MultiPV = clamped(multipv)`.
+- **Options UCI forcées** : `UCI_LimitStrength = false`, `UCI_ShowWDL = true`, `MultiPV = clamped(multipv)` ; pour `rodent4` / `rodent5` avec personnalité, `alloptions` (Rodent V) + chargement du `.txt` puis forçage `UseBook = false` / `OwnBook = false` afin de garantir l'émission des lignes `MultiPV`.
 - **Annulation** : `review.stop` positionne `cancelled = true`, coupe les timers, envoie `stop` + `quit(500 ms)` et émet `review.done { cancelled: true }`.
 - **Calcul Win%, Précision & Classification (`shared/src/review.ts`)** :
   - `cpToWinPercent(cp)` (borné `[-1000, +1000]`) : `50 + 50 * (2 / (1 + exp(-0.00368208 * cp)) - 1)`.
@@ -44,13 +44,21 @@
 - **Classification Coach** : `best` (`played === bestMove`), `blunder` (`allowedMate || winLoss >= 20 || cpLoss >= 250`), `mistake` (`winLoss >= 10 || cpLoss >= 120`), `inaccuracy` (`winLoss >= 5 || cpLoss >= 55`), `excellent` (`winLoss <= 1.5 && cpLoss <= 20`), sinon `good`.
 - **Pause pédagogique** : si `pauseOnMistake` est actif, tout verdict `inaccuracy` / `mistake` / `blunder` met la partie en pause avec choix **Reprendre mon coup** ou **Continuer**, et bouton d'ajout 1-clic vers les révisions SRS.
 
+### 4.1 Personnalités de Coachs Grands Maîtres (`shared/src/coachPersona.ts`, `CoachPersonaPicker.tsx`)
+
+- **Catalogue** : option `null` (*Coach Classique · Neutre*) et les **26 profils Grands Maîtres** (`22` `rodent4` + `4` `rodent5`), avec **8 vedettes** en accès rapide (*Tal*, *Kasparov*, *Fischer*, *Karpov*, *Petrossian*, *Nimzowitsch*, *Botvinnik*, *Rubinstein*). Préférence partagée persistée sous `mychess.coachPersona.v1`.
+- **Mode Hybride (`Stockfish` + `Rodent IV/V`)** : lorsqu'un moteur configuré correspond au `dialect` du GM choisi :
+  1. L'adversaire en Mode Coach démarre avec la personnalité `.txt` et le répertoire d'ouvertures du GM tout en s'adaptant à `coachStrength` via `overrideOfficialElo: true` (isolé au Mode Coach, sans modifier l'Elo verrouillé en Partie libre/Compétition).
+  2. Une sonde parallèle `slot: 'style'` (`500 ms`, `MultiPV 2` sur `fenBefore`, `UseBook`/`OwnBook = false`) extrait « L'œil du Maître » (`gmStyleChoice`) avec variante rejouable via `PvLinePlayer`. En l'absence du moteur Rodent correspondant, repli transparent sur `Stockfish + Voix hors-ligne du GM`.
+
 ## 5. Prof d'Échecs IA Optionnel (Google Vertex AI)
 
 - **Activation & hors ligne (`server/src/ai/`, `/api/ai/*`)** : supporte **ADC** (`gcloud` / compte de service + `project` + `location`) et **Clé API Vertex** (variables d'environnement prioritaires sur `data/ai.json` en `0600`). Clé jamais renvoyée en clair par HTTP. Si non configuré, désactivé ou hors ligne, aucun appel réseau automatique n'est déclenché et les contrôles UI se masquent/désactivent proprement.
-- **Modèles, voix & limites** : défaut `gemini-4-hydrogen` (`gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash` ou ID libre), synthèse vocale **Google Cloud Text-to-Speech** (`POST /api/ai/speak`, voix masculine sérieuse `fr-FR-Chirp3-HD-Charon` par défaut, ou `fr-FR-Chirp3-HD-Orus`, `fr-FR-Studio-D`, `fr-FR-Neural2-G`, timeout `15 s`, max `1200` caractères, lecture auto `mychess.aiAutoSpeak.v1` + bouton Écouter/Stop), anti-flood `20 req / 60 s`, max `1` commentaire en direct concurrent, max `12` messages de discussion (`1000` caractères/message), rendu texte React pur (zéro `dangerouslySetInnerHTML`).
+- **Personnalisation Grand Maître** : `AiPositionContext` et `AiReviewSummaryContext` acceptent `coachPersonaId?: string | null` (validé côté serveur sur la liste blanche stricte des 26 IDs `grandmaster` ; rejet `400` sinon) et `gmStyleMove?`. `chessPromptBuilder.ts` incarne la philosophie du GM à la 1re personne tout en maintenant l'ancrage strict sur `<chess_context>` et la règle anti-spoiler ; sélecteur compact partagé dans `AiLiveCommentaryBar` et `AiChatDrawer`.
+- **Modèles, thinking, voix & limites** : défaut `gemini-3.8-flash` (`gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon` ou ID libre). `buildThinkingConfig` adapte `thinkingConfig` par génération (`MINIMAL` sur `gemini-3*-flash-lite`, mappage `MINIMAL → LOW` sur `gemini-3.8-flash` et `gemini-4-*`, `thinkingBudget: 0/512` sur `gemini-2.5-flash`). Les annulations (`AiRequestAbortedError`, HTTP `499` sur fermeture client `res.on('close')` ou annulation utilisateur) ne polluent plus `lastErrorCode` en `timeout`. Synthèse vocale **Google Cloud Text-to-Speech** (`POST /api/ai/speak`, voix masculine sérieuse `fr-FR-Chirp3-HD-Charon` par défaut, ou `fr-FR-Chirp3-HD-Orus`, `fr-FR-Studio-D`, `fr-FR-Neural2-G`, timeout `15 s`, max `1200` caractères, lecture auto `mychess.aiAutoSpeak.v1` + bouton Écouter/Stop), anti-flood `20 req / 60 s`, max `1` commentaire de partie concurrent, max `12` messages de discussion (`1000` caractères/message), rendu texte React pur (zéro `dangerouslySetInnerHTML`).
 - **5 surfaces pédagogiques guidées par les faits Stockfish** (strictement coupées en **Compétition FIDE**) :
-  1. **Mode Coach** (`CoachModePanel.tsx`) : explication en français du coup joué, des risques et du meilleur plan.
-  2. **Commentaires en direct** (`AiLiveCommentaryBar.tsx`, `mychess.aiLiveCommentary.v1`, défaut OFF) : commentaire court (1–2 phrases) en Partie libre, avec annulation `AbortController` dès qu'un nouveau coup est joué.
+  1. **Mode Coach** (`CoachModePanel.tsx`) : explication en français du coup joué, des risques et du meilleur plan (`maxOutputTokens: 1024`, sans recalcul de l'échiquier).
+  2. **Commentaire de partie à la demande avec pause** (`AiLiveCommentaryBar.tsx`, `App.tsx`) : aucun appel automatique coup par coup ; un bouton **« Commenter »** met automatiquement la partie et la pendule en pause (`pauseGame()`), transmet l'historique complet depuis le début (`gameMovesSan`, jusqu'à `300` plis numérotés) + la position courante et les faits Stockfish au modèle configuré (`timeoutMs: 90 s`, `maxOutputTokens: 2048`), propose **« Annuler »** pendant l'analyse puis **« Reprendre la partie »** / `✕` (reprise automatique uniquement si la pause a été déclenchée par le commentaire).
   3. **Bilan Stockfish** (`GameReviewPanel.tsx`) : synthèse pédagogique globale de la partie + explication à la demande sur le pli sélectionné.
   4. **Discussion contextuelle** (`AiChatDrawer.tsx`) : tchat sur la position courante avec questions rapides et saisie libre.
   5. **Problèmes & Révisions SRS** (`PuzzlePanel.tsx`, `SrsReviewPanel.tsx`) : indice pédagogique anti-spoiler (interdiction de révéler le coup gagnant ni sa case d'arrivée).

@@ -46,7 +46,7 @@ export class EngineOrchestrator {
 
   async handle(msg: ClientMessage): Promise<void> {
     switch (msg.type) {
-      case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality, msg.personalityText, msg.targetElo, msg.bookPath);
+      case 'engine.start': return this.start(msg.role, msg.engineId, msg.options, msg.personality, msg.personalityText, msg.targetElo, msg.overrideOfficialElo, msg.bookPath);
       case 'engine.stop': return this.stop(msg.role);
       case 'engine.go': {
         const proc = this.require(msg.role);
@@ -114,6 +114,7 @@ export class EngineOrchestrator {
     personality?: string,
     personalityText?: string,
     targetElo?: number,
+    overrideOfficialElo?: boolean,
     bookPath?: string,
   ): Promise<void> {
     if (personalityText !== undefined && personalityText.length > MAX_INLINE_PERSONALITY) throw new Error('Personnalité trop volumineuse');
@@ -227,8 +228,9 @@ export class EngineOrchestrator {
       }
     }
     try { applyKnownOptions(options, true); } catch (e) { await proc.quit(); throw e; }
-    const effectiveElo = officialMeta ? officialMeta.elo : targetElo;
-    if (officialMeta?.unboundedStrength) {
+    const useTrainingElo = Boolean(overrideOfficialElo && targetElo !== undefined);
+    const effectiveElo = useTrainingElo ? targetElo : (officialMeta ? officialMeta.elo : targetElo);
+    if (officialMeta?.unboundedStrength && !useTrainingElo) {
       const limitOpt = known.get('uci_limitstrength') ?? (isRodent ? 'UCI_LimitStrength' : undefined);
       if (limitOpt) proc.setOption(limitOpt, 'false');
     } else if (effectiveElo !== undefined && !isLc0) {
@@ -272,15 +274,16 @@ export class EngineOrchestrator {
       });
     }
     if ((role === 'white' || role === 'black') && officialMeta && !hasDedicatedBook && !isLc0) {
+      const repElo = effectiveElo ?? officialMeta.elo;
       const plan = selectMatchRepertoirePlan({
         role,
         favoriteOpenings: officialMeta.favoriteOpenings,
         temperamentTag: officialMeta.temperamentTag,
-        elo: officialMeta.elo,
+        elo: repElo,
         ...(officialMeta.strictFavoriteOpenings ? { strictFavorite: true } : {}),
         ...(officialMeta.repertoireMaxPlies !== undefined ? { maxPliesOverride: officialMeta.repertoireMaxPlies } : {}),
       });
-      if (plan) this.repertoires.set(role, { plan, elo: officialMeta.elo });
+      if (plan) this.repertoires.set(role, { plan, elo: repElo });
     }
     this.send({ type: 'engine.ready', role, name: proc.identity.name ?? cfg.name });
   }

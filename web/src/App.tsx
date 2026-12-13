@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computeSrsFingerprint, type CompetitionMatchRecord, type CompetitionOpponent, type OfficialPersonalityMeta, type PlayerProfile } from '@rcg/shared';
 import { START_FEN, fenAt, fromFen, fromPgn, statusAt, toPgn, turnAt, uciMoves, type GameState } from './domain/chessGame';
 import { detectOpening, getPositionContinuations } from './domain/openings';
@@ -103,7 +103,8 @@ export function App() {
   });
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const endgames = useEndgameTrainer(view === 'learn' && learnTab === 'endgames', app.engines);
-  const learn = useLearnHub(view === 'learn', learnTab, app.ws, app.engines, openings.index, playerProfile?.history ?? []);
+  const ai = useAiCoach();
+  const learn = useLearnHub(view === 'learn', learnTab, app.ws, app.engines, openings.index, playerProfile?.history ?? [], ai.coachPersonaId);
 
   const [puzzleFlipId, setPuzzleFlipId] = useState<string | null>(null);
   const [trainerFlipped, setTrainerFlipped] = useState(false);
@@ -129,7 +130,6 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showPgn, setShowPgn] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
-  const ai = useAiCoach();
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [dismissedResultKey, setDismissedResultKey] = useState<string | null>(null);
   const [srsNotice, setSrsNotice] = useState<{ forKey: string; text: string } | null>(null);
@@ -493,38 +493,68 @@ export function App() {
             : inViewer
               ? vLastMove
               : gameLastMove;
-  const lastLiveFenRef = useRef<string | null>(null);
+  const [pausedForAiCommentary, setPausedForAiCommentary] = useState(false);
+  const pausedForAiCommentaryRef = useRef(false);
+
+  const resumeIfPausedForCommentary = useCallback(() => {
+    if (!pausedForAiCommentaryRef.current) return;
+    pausedForAiCommentaryRef.current = false;
+    setPausedForAiCommentary(false);
+    app.actions.resumeGame();
+  }, [app.actions]);
+
   useEffect(() => {
     if (activeCompetition) {
       setAiChatOpen(false);
       ai.clearLiveCommentary();
-      lastLiveFenRef.current = null;
-      return;
+      pausedForAiCommentaryRef.current = false;
+      setPausedForAiCommentary(false);
     }
-    if (view !== 'game' || !ai.isAvailable || !ai.liveCommentaryEnabled) return;
-    if (game.moves.length === 0) {
-      ai.clearLiveCommentary();
-      lastLiveFenRef.current = null;
-      return;
+  }, [activeCompetition, ai.clearLiveCommentary]);
+
+  useEffect(() => {
+    if (app.phase !== 'paused' && pausedForAiCommentaryRef.current) {
+      pausedForAiCommentaryRef.current = false;
+      setPausedForAiCommentary(false);
     }
-    if (game.ply !== game.moves.length) return;
+  }, [app.phase]);
+
+  const canRequestGameCommentary =
+    view === 'game' &&
+    ai.isAvailable &&
+    !activeCompetition &&
+    (game.moves.length > 0 || game.startFen !== START_FEN);
+
+  const handleRequestGameCommentary = useCallback(() => {
+    if (!canRequestGameCommentary) return;
+    if (app.phase === 'running' && app.actions.pauseGame()) {
+      pausedForAiCommentaryRef.current = true;
+      setPausedForAiCommentary(true);
+    }
     const currentFen = fenAt(game);
-    if (lastLiveFenRef.current === currentFen) return;
-    lastLiveFenRef.current = currentFen;
-    const lastMoveObj = game.moves[game.moves.length - 1];
-    if (!lastMoveObj) return;
-    const fenBefore = fenAt(game, game.moves.length - 1);
+    const activePly = game.ply;
+    const movesToPly = game.moves.slice(0, activePly).map((m) => m.san);
+    const lastMoveObj = activePly > 0 ? game.moves[activePly - 1] : undefined;
+    const fenBefore = activePly > 0 ? fenAt(game, activePly - 1) : undefined;
+    const inferredPlayerColor =
+      app.settings.white.kind === 'human' && app.settings.black.kind === 'engine'
+        ? 'w'
+        : app.settings.white.kind === 'engine' && app.settings.black.kind === 'human'
+          ? 'b'
+          : (app.humanSide ?? undefined);
+
     ai.requestLiveCommentary(
       buildEnrichedAiPositionContext({
         fen: currentFen,
         fenBefore,
         sideToMove: turnAt(game),
-        playerColor: app.humanSide ?? undefined,
-        moveNumber: Math.ceil(game.moves.length / 2),
-        playedSan: lastMoveObj.san,
+        playerColor: inferredPlayerColor,
+        moveNumber: Math.max(1, Math.ceil(activePly / 2)),
+        playedSan: lastMoveObj?.san,
         openingName: currentOpening?.name,
         openingEco: currentOpening?.eco,
-        recentMovesSan: game.moves.slice(-10).map((m) => m.san),
+        gameMovesSan: movesToPly,
+        recentMovesSan: movesToPly.slice(-10),
         currentEval: intuition.currentEval,
         previousEval: intuition.previousEval,
         fallbackEval: app.evalView,
@@ -533,23 +563,26 @@ export function App() {
       }),
     );
   }, [
-    activeCompetition,
-    view,
-    ai.isAvailable,
-    ai.liveCommentaryEnabled,
-    game,
+    canRequestGameCommentary,
+    app.phase,
+    app.actions,
+    app.settings.white.kind,
+    app.settings.black.kind,
     app.humanSide,
     app.evalView,
+    game,
     currentOpening,
-    intuition.engineId,
-    intuition.probing,
     intuition.currentEval,
     intuition.previousEval,
     intuition.sharpness,
     intuition.opponentSlip,
     ai.requestLiveCommentary,
-    ai.clearLiveCommentary,
   ]);
+
+  const handleCancelOrCloseCommentary = useCallback(() => {
+    ai.clearLiveCommentary();
+    resumeIfPausedForCommentary();
+  }, [ai.clearLiveCommentary, resumeIfPausedForCommentary]);
 
   const aiAllowedHere =
     ai.isAvailable &&
@@ -615,10 +648,10 @@ export function App() {
 
   const currentPgnMeta: PgnMetadata = {
     event: activeCompetition
-      ? 'Compétition MyChess'
+      ? 'Compétition SquareOne'
       : (settings.white.mysteryHidden || settings.black.mysteryHidden || settings.white.personalityText || settings.black.personalityText)
         ? 'Adversaire Mystère'
-        : 'Partie MyChess',
+        : 'Partie SquareOne',
     white: nameOf(settings.white),
     black: nameOf(settings.black),
     ...(eloOf(settings.white) !== undefined ? { whiteElo: eloOf(settings.white) } : {}),
@@ -755,7 +788,7 @@ export function App() {
       <nav className="sidebar" aria-label="Navigation">
         <div className="wordmark">
           <span className="mark" aria-hidden><Icon name="game" size={18} /></span>
-          <span>MyChess</span>
+          <span>SquareOne</span>
         </div>
 
         <div className="sidebar-section">
@@ -1139,16 +1172,22 @@ export function App() {
               <AiLiveCommentaryBar
                 available={ai.isAvailable}
                 voiceAvailable={ai.voiceAvailable}
-                liveEnabled={ai.liveCommentaryEnabled}
-                onToggleLive={ai.setLiveCommentaryEnabled}
                 autoSpeakEnabled={ai.autoSpeakEnabled}
                 onToggleAutoSpeak={ai.setAutoSpeakEnabled}
+                coachPersonaId={ai.coachPersonaId}
+                onCoachPersonaChange={ai.setCoachPersonaId}
                 commentary={ai.liveCommentary}
                 speaking={ai.speaking}
                 onSpeak={ai.speakText}
                 onStopSpeaking={ai.stopSpeaking}
                 onOpenChat={() => setAiChatOpen(true)}
-                showLiveToggle={view === 'game' && !activeCompetition}
+                showCommentButton={view === 'game' && !activeCompetition}
+                canRequestCommentary={canRequestGameCommentary}
+                pausedForCommentary={pausedForAiCommentary}
+                onRequestCommentary={handleRequestGameCommentary}
+                onCancelCommentary={handleCancelOrCloseCommentary}
+                onCloseCommentary={handleCancelOrCloseCommentary}
+                onResumeGame={resumeIfPausedForCommentary}
               />
             )}
             {view === 'game' ? (
@@ -1313,6 +1352,8 @@ export function App() {
                       aiVoiceAvailable={ai.voiceAvailable && !activeCompetition}
                       aiAutoSpeak={ai.autoSpeakEnabled}
                       aiSpeaking={ai.speaking}
+                      coachPersonaId={ai.coachPersonaId}
+                      coachPersonaName={ai.coachPersona?.name ?? null}
                       onSpeakAi={ai.speakText}
                       onStopAiSpeaking={ai.stopSpeaking}
                       onAskAiCoach={ai.askCoach}
@@ -1494,6 +1535,8 @@ export function App() {
                     currentOpening={learn.coach.currentOpening}
                     playerColor={learn.coach.playerColor}
                     coachStrength={learn.coach.coachStrength}
+                    coachPersonaId={ai.coachPersonaId}
+                    isHybridEngineActive={learn.coach.isHybridEngineActive}
                     opponentEngineId={learn.coach.opponentEngineId}
                     hasAnalystEngine={Boolean(learn.coach.analystEngineId)}
                     pauseOnMistake={learn.coach.pauseOnMistake}
@@ -1510,6 +1553,7 @@ export function App() {
                     onClosePreview={learn.coach.pvPreview.actions.closePreview}
                     onStartNew={learn.coach.actions.startNewSession}
                     onStrengthChange={learn.coach.actions.setCoachStrength}
+                    onCoachPersonaChange={ai.setCoachPersonaId}
                     onEngineChange={learn.coach.actions.setOpponentEngineId}
                     onPauseOnMistakeChange={learn.coach.actions.setPauseOnMistake}
                     onContinue={learn.coach.actions.continueCoachTurn}
@@ -2037,7 +2081,7 @@ export function App() {
                   movesCount={Math.ceil(game.moves.length / 2)}
                   openingName={currentOpening?.name}
                   pgn={game.moves.length > 0 ? toPgn(game, {
-                    Event: 'Compétition MyChess',
+                    Event: 'Compétition SquareOne',
                     White: nameOf(settings.white),
                     Black: nameOf(settings.black),
                     Result: app.status.result,
@@ -2119,6 +2163,8 @@ export function App() {
         speaking={ai.speaking}
         onSpeak={ai.speakText}
         onStopSpeaking={ai.stopSpeaking}
+        coachPersonaId={ai.coachPersonaId}
+        onCoachPersonaChange={ai.setCoachPersonaId}
         model={ai.status.model}
         context={buildEnrichedAiPositionContext({
           fen,

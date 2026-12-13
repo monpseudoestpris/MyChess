@@ -23,6 +23,8 @@ export interface BuildLiveAiContextInput {
   openingName?: string;
   openingEco?: string;
   recentMovesSan?: string[];
+  /** Historique complet des coups SAN depuis le début de la partie. */
+  gameMovesSan?: string[];
   /** Évaluation Stockfish de la position courante (sonde Intuition / Analyste). */
   currentEval?: PlyEval | null;
   /** Évaluation Stockfish juste avant le coup joué. */
@@ -109,5 +111,6 @@ export function buildEnrichedAiPositionContext(input: BuildLiveAiContextInput): 
     alternatives: alternatives.length > 0 ? alternatives : undefined,
     dangers: dangers.length > 0 ? dangers : undefined,
     recentMovesSan: input.recentMovesSan,
+    gameMovesSan: input.gameMovesSan && input.gameMovesSan.length > 0 ? input.gameMovesSan : undefined,
   };
 }

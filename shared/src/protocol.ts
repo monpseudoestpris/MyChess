@@ -2,13 +2,13 @@ import type { PlyEval, ReviewPresetId } from './review';
 import type { EngineRole, GoParams, UciInfoLine } from './uci';
 
 export type ClientMessage =
-  | { type: 'engine.start'; role: EngineRole; engineId: string; options: Record<string, string>; personality?: string; personalityText?: string; targetElo?: number; bookPath?: string }
+  | { type: 'engine.start'; role: EngineRole; engineId: string; options: Record<string, string>; personality?: string; personalityText?: string; targetElo?: number; overrideOfficialElo?: boolean; bookPath?: string }
   | { type: 'engine.stop'; role: EngineRole }
   | { type: 'engine.go'; role: EngineRole; fen: string; moves: string[]; go: GoParams }
   | { type: 'engine.halt'; role: EngineRole }
   | { type: 'analysis.start'; fen: string; moves: string[]; multipv: number }
   | { type: 'analysis.stop' }
-  | { type: 'review.start'; reviewId: string; engineId: string; startFen: string; moves: string[]; preset: ReviewPresetId; timePerPlyMs?: number; multipv?: number }
+  | { type: 'review.start'; reviewId: string; engineId: string; startFen: string; moves: string[]; preset: ReviewPresetId; timePerPlyMs?: number; multipv?: number; personality?: string; slot?: 'primary' | 'style' }
   | { type: 'review.stop'; reviewId?: string };
 
 export type ServerMessage =

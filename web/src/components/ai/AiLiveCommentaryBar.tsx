@@ -1,72 +1,81 @@
-import { useEffect, useState } from 'react';
+import { getCoachPersonaProfile } from '@rcg/shared';
 import type { AiSpeakingState, LiveCommentaryState } from '../../state/useAiCoach';
+import { CoachPersonaPicker } from '../learn/CoachPersonaPicker';
+import { AiPlainText } from './AiTutorCard';
 import styles from './AiLiveCommentaryBar.module.css';
 
 interface Props {
   available: boolean;
   voiceAvailable: boolean;
-  liveEnabled: boolean;
-  onToggleLive: (enabled: boolean) => void;
   autoSpeakEnabled: boolean;
   onToggleAutoSpeak: (enabled: boolean) => void;
+  coachPersonaId: string | null;
+  onCoachPersonaChange: (id: string | null) => void;
   commentary: LiveCommentaryState;
   speaking: AiSpeakingState;
   onSpeak: (text: string, sourceId: string) => void | Promise<void>;
   onStopSpeaking: () => void;
   onOpenChat: () => void;
-  showLiveToggle?: boolean;
+  showCommentButton?: boolean;
+  canRequestCommentary?: boolean;
+  pausedForCommentary?: boolean;
+  onRequestCommentary?: () => void;
+  onCancelCommentary?: () => void;
+  onCloseCommentary?: () => void;
+  onResumeGame?: () => void;
 }
 
 export function AiLiveCommentaryBar({
   available,
   voiceAvailable,
-  liveEnabled,
-  onToggleLive,
   autoSpeakEnabled,
   onToggleAutoSpeak,
+  coachPersonaId,
+  onCoachPersonaChange,
   commentary,
   speaking,
   onSpeak,
   onStopSpeaking,
   onOpenChat,
-  showLiveToggle = true,
+  showCommentButton = true,
+  canRequestCommentary = false,
+  pausedForCommentary = false,
+  onRequestCommentary,
+  onCancelCommentary,
+  onCloseCommentary,
+  onResumeGame,
 }: Props) {
-  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
-
-  const currentKey = `${commentary.moveSan ?? ''}|${commentary.text ?? ''}|${commentary.error ?? ''}`;
-
-  // Réaffiche la carte flottante automatiquement dès qu'un nouveau commentaire arrive.
-  useEffect(() => {
-    if (commentary.status === 'ready' || commentary.status === 'error') {
-      setDismissedKey((prev) => (prev === currentKey ? prev : null));
-    }
-  }, [commentary.status, currentKey]);
+  const activePersona = getCoachPersonaProfile(coachPersonaId);
 
   if (!available) return null;
 
+  const isLoading = commentary.status === 'loading';
   const isTalking = speaking.status === 'loading' || speaking.status === 'playing';
-  const hasFloatingContent =
-    showLiveToggle &&
-    liveEnabled &&
-    (commentary.status === 'loading' ||
+  const showFloating =
+    showCommentButton &&
+    (isLoading ||
       Boolean(commentary.text) ||
       Boolean(commentary.error) ||
       (speaking.sourceId === 'live' && speaking.status === 'error'));
-  const showFloating = hasFloatingContent && dismissedKey !== currentKey;
 
   return (
     <>
       <div className={styles.bar} aria-label="Contrôles Prof d'échecs IA">
-        <span className={styles.brand}>✦ Prof IA</span>
-        {showLiveToggle && (
+        <span className={styles.brand}>{activePersona ? activePersona.shortName : '✦ Prof IA'}</span>
+        <CoachPersonaPicker
+          variant="compact"
+          value={coachPersonaId}
+          onChange={onCoachPersonaChange}
+        />
+        {showCommentButton && onRequestCommentary && (
           <button
             type="button"
-            className={`small ${liveEnabled ? 'primary' : ''}`}
-            aria-pressed={liveEnabled}
-            onClick={() => onToggleLive(!liveEnabled)}
-            title="Activer ou couper les commentaires automatiques du Prof IA après chaque coup"
+            className="small primary"
+            disabled={!canRequestCommentary || isLoading}
+            onClick={onRequestCommentary}
+            title="Met la partie en pause et demande une analyse du Prof IA depuis le début de la partie"
           >
-            {liveEnabled ? 'Direct ON' : 'Direct OFF'}
+            {isLoading ? 'Analyse…' : 'Commenter'}
           </button>
         )}
         {voiceAvailable && (
@@ -108,10 +117,24 @@ export function AiLiveCommentaryBar({
           aria-label="Commentaire du Prof d'échecs IA"
         >
           <div className={styles.floatingHead}>
-            <span className={styles.floatingTitle}>✦ Prof IA</span>
+            {activePersona && (
+              <img
+                src={activePersona.portraitUrl}
+                alt={activePersona.name}
+                width={22}
+                height={22}
+                style={{ borderRadius: '50%', objectFit: 'cover', objectPosition: 'center top', flexShrink: 0 }}
+              />
+            )}
+            <span className={styles.floatingTitle}>{activePersona ? activePersona.name : '✦ Prof IA'}</span>
             {commentary.moveSan && <span className={styles.moveTag}>{commentary.moveSan}</span>}
-            {commentary.status === 'loading' && (
+            {isLoading && (
               <span className={styles.muted}>Analyse…</span>
+            )}
+            {commentary.status === 'ready' && commentary.latencyMs != null && (
+              <span className={styles.muted} title={commentary.model ?? undefined}>
+                {(commentary.latencyMs / 1000).toFixed(1)} s
+              </span>
             )}
             {voiceAvailable && commentary.text && (
               <button
@@ -129,9 +152,12 @@ export function AiLiveCommentaryBar({
             <button
               type="button"
               className="small"
-              onClick={() => setDismissedKey(currentKey)}
-              aria-label="Masquer le message"
-              title="Masquer (réapparaîtra au prochain coup)"
+              onClick={() => {
+                if (isLoading && onCancelCommentary) onCancelCommentary();
+                else onCloseCommentary?.();
+              }}
+              aria-label="Fermer le commentaire"
+              title={pausedForCommentary ? 'Fermer et reprendre la partie' : 'Fermer'}
             >
               ✕
             </button>
@@ -139,9 +165,13 @@ export function AiLiveCommentaryBar({
 
           <div className={styles.floatingBody}>
             {commentary.text ? (
-              <span className={styles.text}>{commentary.text}</span>
-            ) : commentary.status === 'loading' ? (
-              <span className={styles.muted}>Le Prof IA prépare son commentaire…</span>
+              <AiPlainText text={commentary.text} />
+            ) : isLoading ? (
+              <span className={styles.muted}>
+                {pausedForCommentary
+                  ? 'Partie en pause — Le Prof IA analyse la partie depuis le début…'
+                  : 'Le Prof IA analyse la partie depuis le début…'}
+              </span>
             ) : null}
             {commentary.status === 'error' && commentary.error && (
               <div className={styles.error} role="alert">{commentary.error}</div>
@@ -150,6 +180,21 @@ export function AiLiveCommentaryBar({
               <div className={styles.error} role="alert">{speaking.error}</div>
             )}
           </div>
+
+          {(isLoading || pausedForCommentary) && (
+            <div className={styles.floatingFooter}>
+              {isLoading && onCancelCommentary && (
+                <button type="button" className="small" onClick={onCancelCommentary}>
+                  Annuler
+                </button>
+              )}
+              {!isLoading && pausedForCommentary && onResumeGame && (
+                <button type="button" className="small primary" onClick={onResumeGame}>
+                  ▶ Reprendre la partie
+                </button>
+              )}
+            </div>
+          )}
         </aside>
       )}
     </>

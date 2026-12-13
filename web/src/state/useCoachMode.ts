@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { EngineConfig, PieceColor, PlyEval, ServerMessage } from '@rcg/shared';
+import {
+  getCoachPersonaProfile,
+  pickEngineForCoachPersona,
+  type CoachPersonaProfile,
+  type EngineConfig,
+  type PieceColor,
+  type PlyEval,
+  type ServerMessage,
+} from '@rcg/shared';
 import {
   fenAt,
   legalTargets,
@@ -22,6 +30,7 @@ export type CoachStrength = 1000 | 1300 | 1600 | 1900 | 2200 | 'max';
 
 interface PendingEval {
   reviewId: string;
+  gmReviewId: string | null;
   ply: number;
   side: PieceColor;
   playedUci: string;
@@ -31,6 +40,10 @@ interface PendingEval {
   gameAfter: GameState;
   evalBefore: PlyEval | null;
   evalAfter: PlyEval | null;
+  gmEvalBefore: PlyEval | null;
+  objDone: boolean;
+  gmDone: boolean;
+  personaSnapshot: CoachPersonaProfile | null;
 }
 
 function pickAnalystEngineId(engines: readonly EngineConfig[]): string | null {
@@ -44,6 +57,7 @@ export function useCoachMode(
   active: boolean,
   engines: readonly EngineConfig[],
   openingIndex: OpeningIndex | null,
+  coachPersonaId: string | null = null,
 ) {
   const [playerColor, setPlayerColor] = useState<PieceColor>('w');
   const [coachStrength, setCoachStrength] = useState<CoachStrength>(1300);
@@ -59,8 +73,13 @@ export function useCoachMode(
   const [flipped, setFlipped] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Sélection automatique des moteurs disponibles
+  // Sélection automatique des moteurs disponibles + profil Grand Maître actif
   const analystEngineId = useMemo(() => pickAnalystEngineId(engines), [engines]);
+  const activePersona = useMemo(() => getCoachPersonaProfile(coachPersonaId), [coachPersonaId]);
+  const personaEngine = useMemo(
+    () => pickEngineForCoachPersona(activePersona, engines),
+    [activePersona, engines],
+  );
   useEffect(() => {
     setOpponentEngineId((cur) => {
       if (cur && engines.some((e) => e.id === cur)) return cur;
@@ -84,6 +103,10 @@ export function useCoachMode(
   coachStrengthRef.current = coachStrength;
   const opponentEngineIdRef = useRef(opponentEngineId);
   opponentEngineIdRef.current = opponentEngineId;
+  const activePersonaRef = useRef(activePersona);
+  activePersonaRef.current = activePersona;
+  const personaEngineRef = useRef(personaEngine);
+  personaEngineRef.current = personaEngine;
 
   const gameKey = `${game.startFen}|${game.moves.map((m) => m.uci).join(' ')}`;
   const pvPreview = usePvPreview(gameKey, game.ply);
@@ -92,13 +115,16 @@ export function useCoachMode(
 
   const requestCoachReply = useCallback((targetGame: GameState) => {
     const ws = wsRef.current;
-    const engId = opponentEngineIdRef.current;
+    const persona = activePersonaRef.current;
+    const pEngine = personaEngineRef.current;
+    const engId = persona && pEngine ? pEngine.id : opponentEngineIdRef.current;
     if (!ws || !engId) return;
     if (statusAt(targetGame).result !== '*') return;
 
     const role: 'white' | 'black' = playerColorRef.current === 'w' ? 'black' : 'white';
     const str = coachStrengthRef.current;
-    const startKey = `${engId}|${role}|${str}`;
+    const personaKey = persona && pEngine ? persona.id : 'default';
+    const startKey = `${engId}|${role}|${str}|${personaKey}`;
 
     setCoachThinking(true);
     awaitingCoachMoveRef.current = true;
@@ -111,6 +137,7 @@ export function useCoachMode(
         role,
         engineId: engId,
         options: {},
+        ...(persona && pEngine ? { personality: persona.fileName, overrideOfficialElo: str !== 'max' } : {}),
         ...(str !== 'max' ? { targetElo: str } : {}),
       });
     }
@@ -143,54 +170,88 @@ export function useCoachMode(
     ws.connect();
     wsRef.current = ws;
 
+    const finalizePendingIfReady = (pending: PendingEval) => {
+      if (!pending.objDone || !pending.gmDone) return;
+      if (pendingEvalRef.current !== pending) return;
+      pendingEvalRef.current = null;
+      setEvaluating(false);
+
+      if (pending.evalBefore && pending.evalAfter) {
+        const opening = detectOpening(openingIndexRef.current, pending.gameAfter);
+        const fb = buildCoachMoveFeedback({
+          ply: pending.ply,
+          side: pending.side,
+          playedUci: pending.playedUci,
+          playedSan: pending.playedSan,
+          fenBefore: pending.fenBefore,
+          fenAfter: pending.fenAfter,
+          evalBefore: pending.evalBefore,
+          evalAfter: pending.evalAfter,
+          opening,
+          coachPersona: pending.personaSnapshot,
+          gmEvalBefore: pending.gmEvalBefore,
+        });
+        setFeedbacks((prev) => [...prev.filter((f) => f.ply < fb.ply), fb]);
+        setSelectedFeedbackPly(fb.ply);
+
+        const isGameOver = statusAt(pending.gameAfter).result !== '*';
+        if (!isGameOver) {
+          if (pauseOnMistakeRef.current && fb.shouldPause) {
+            setWaitingToContinue(true);
+          } else {
+            requestCoachReply(pending.gameAfter);
+          }
+        }
+      } else if (statusAt(pending.gameAfter).result === '*') {
+        requestCoachReply(pending.gameAfter);
+      }
+    };
+
     const unsub = ws.subscribe((msg: ServerMessage) => {
       if (msg.type === 'review.ply') {
         const pending = pendingEvalRef.current;
-        if (!pending || pending.reviewId !== msg.reviewId) return;
-        if (msg.plyEval.ply === 0) pending.evalBefore = msg.plyEval;
-        else if (msg.plyEval.ply === 1) pending.evalAfter = msg.plyEval;
+        if (!pending) return;
+        if (pending.gmReviewId && msg.reviewId === pending.gmReviewId) {
+          if (msg.plyEval.ply === 0) pending.gmEvalBefore = msg.plyEval;
+          return;
+        }
+        if (pending.reviewId === msg.reviewId) {
+          if (msg.plyEval.ply === 0) pending.evalBefore = msg.plyEval;
+          else if (msg.plyEval.ply === 1) pending.evalAfter = msg.plyEval;
+        }
         return;
       }
 
       if (msg.type === 'review.done') {
         const pending = pendingEvalRef.current;
-        if (!pending || pending.reviewId !== msg.reviewId) return;
-        pendingEvalRef.current = null;
-        setEvaluating(false);
-
-        if (!msg.cancelled && pending.evalBefore && pending.evalAfter) {
-          const opening = detectOpening(openingIndexRef.current, pending.gameAfter);
-          const fb = buildCoachMoveFeedback({
-            ply: pending.ply,
-            side: pending.side,
-            playedUci: pending.playedUci,
-            playedSan: pending.playedSan,
-            fenBefore: pending.fenBefore,
-            fenAfter: pending.fenAfter,
-            evalBefore: pending.evalBefore,
-            evalAfter: pending.evalAfter,
-            opening,
-          });
-          setFeedbacks((prev) => [...prev.filter((f) => f.ply < fb.ply), fb]);
-          setSelectedFeedbackPly(fb.ply);
-
-          const isGameOver = statusAt(pending.gameAfter).result !== '*';
-          if (!isGameOver) {
-            if (pauseOnMistakeRef.current && fb.shouldPause) {
-              setWaitingToContinue(true);
-            } else {
-              requestCoachReply(pending.gameAfter);
-            }
+        if (!pending) return;
+        if (pending.gmReviewId && msg.reviewId === pending.gmReviewId) {
+          pending.gmDone = true;
+          finalizePendingIfReady(pending);
+          return;
+        }
+        if (pending.reviewId === msg.reviewId) {
+          if (msg.cancelled) {
+            pendingEvalRef.current = null;
+            setEvaluating(false);
+            return;
           }
-        } else if (!msg.cancelled && statusAt(pending.gameAfter).result === '*') {
-          requestCoachReply(pending.gameAfter);
+          pending.objDone = true;
+          finalizePendingIfReady(pending);
         }
         return;
       }
 
       if (msg.type === 'review.error') {
         const pending = pendingEvalRef.current;
-        if (pending && pending.reviewId === msg.reviewId) {
+        if (!pending) return;
+        if (pending.gmReviewId && msg.reviewId === pending.gmReviewId) {
+          // La sonde de style est un enrichissement non bloquant : on poursuit avec Stockfish seul.
+          pending.gmDone = true;
+          finalizePendingIfReady(pending);
+          return;
+        }
+        if (pending.reviewId === msg.reviewId) {
           pendingEvalRef.current = null;
           setEvaluating(false);
           setError(msg.message);
@@ -234,6 +295,9 @@ export function useCoachMode(
     const ws = wsRef.current;
     if (pendingEvalRef.current && ws) {
       ws.send({ type: 'review.stop', reviewId: pendingEvalRef.current.reviewId });
+      if (pendingEvalRef.current.gmReviewId) {
+        ws.send({ type: 'review.stop', reviewId: pendingEvalRef.current.gmReviewId });
+      }
       pendingEvalRef.current = null;
     }
     if (awaitingCoachMoveRef.current && ws) {
@@ -300,9 +364,17 @@ export function useCoachMode(
     }
 
     // Évalue simultanément fenBefore (MultiPV 3) et fenAfter (punitions/risques) dès le coup 1 !
+    // Si un Coach Grand Maître Rodent est actif, lance en parallèle une sonde de style (MultiPV 2, 500 ms).
     const reviewId = `coach-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const persona = activePersonaRef.current;
+    const pEngine = personaEngineRef.current;
+    const gmReviewId = persona && pEngine
+      ? `coach-gm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      : null;
+
     pendingEvalRef.current = {
       reviewId,
+      gmReviewId,
       ply: nextGame.ply,
       side: playerColorRef.current,
       playedUci: playedRec.uci,
@@ -312,12 +384,17 @@ export function useCoachMode(
       gameAfter: nextGame,
       evalBefore: null,
       evalAfter: null,
+      gmEvalBefore: null,
+      objDone: false,
+      gmDone: !gmReviewId,
+      personaSnapshot: persona,
     };
     setEvaluating(true);
 
     ws.send({
       type: 'review.start',
       reviewId,
+      slot: 'primary',
       engineId: analystEngineId,
       startFen: fenBefore,
       moves: [playedRec.uci],
@@ -325,6 +402,20 @@ export function useCoachMode(
       timePerPlyMs: 800,
       multipv: 3,
     });
+    if (gmReviewId && persona && pEngine) {
+      ws.send({
+        type: 'review.start',
+        reviewId: gmReviewId,
+        slot: 'style',
+        engineId: pEngine.id,
+        personality: persona.fileName,
+        startFen: fenBefore,
+        moves: [],
+        preset: 'fast',
+        timePerPlyMs: 500,
+        multipv: 2,
+      });
+    }
   }, [active, analystEngineId, coachThinking, evaluating, pvPreview.preview, requestCoachReply, waitingToContinue]);
 
   const continueCoachTurn = useCallback(() => {
@@ -431,6 +522,8 @@ export function useCoachMode(
     coachStrength,
     opponentEngineId,
     analystEngineId,
+    activePersona,
+    isHybridEngineActive: Boolean(activePersona && personaEngine && analystEngineId),
     pauseOnMistake,
     feedbacks,
     activeFeedback,

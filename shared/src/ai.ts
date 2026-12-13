@@ -146,6 +146,13 @@ export interface AiAlternativeLine {
   pvSan?: string[];
 }
 
+export interface AiGmStyleMove {
+  san: string;
+  pvSan?: string[];
+  matchesPlayed?: boolean;
+  differsFromStockfish?: boolean;
+}
+
 export interface AiPositionContext {
   fen: string;
   fenBefore?: string;
@@ -165,10 +172,16 @@ export interface AiPositionContext {
   alternatives?: AiAlternativeLine[];
   dangers?: string[];
   recentMovesSan?: string[];
+  /** Historique complet des coups SAN depuis le début de la partie (jusqu'à 300 demi-coups). */
+  gameMovesSan?: string[];
   /** Uniquement pour `hint` (Problèmes / SRS) : le modèle ne doit jamais le révéler. */
   hiddenSolutionSan?: string;
   puzzleThemes?: string[];
   hintLevel?: 1 | 2;
+  /** Identifiant de la personnalité Grand Maître du Coach (validé sur liste blanche serveur). */
+  coachPersonaId?: string | null;
+  /** Coup préféré du moteur Rodent sous la personnalité du Grand Maître. */
+  gmStyleMove?: AiGmStyleMove;
 }
 
 export interface AiReviewSummaryContext {
@@ -197,6 +210,7 @@ export interface AiReviewSummaryContext {
     evalText?: string;
     cpLoss?: number;
   }>;
+  coachPersonaId?: string | null;
 }
 
 export type AiCoachRequest =

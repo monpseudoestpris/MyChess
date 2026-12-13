@@ -22,18 +22,27 @@
   right: 20px;
   bottom: 20px;
   z-index: 45;
-  width: min(400px, calc(100vw - 32px));
-  max-height: 34dvh;
+  width: min(460px, calc(100vw - 32px));
+  max-height: 52dvh;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid rgba(212, 175, 110, 0.42);
-  background: rgba(16, 19, 27, 0.92);
+  background: rgba(16, 19, 27, 0.94);
   backdrop-filter: blur(10px);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
   pointer-events: auto;
+}
+
+.floatingFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(212, 175, 110, 0.18);
 }
 
 .floatingHead {

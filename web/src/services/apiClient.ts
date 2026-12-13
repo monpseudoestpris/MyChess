@@ -15,7 +15,10 @@ async function req<T>(method: string, url: string, body?: unknown, signal?: Abor
     ...(body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
   if (!res.ok) {
-    const e = (await res.json().catch(() => ({}))) as { error?: string };
+    const e = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    if (res.status === 499 || e.code === 'aborted') {
+      throw new DOMException(e.error ?? 'Requête annulée', 'AbortError');
+    }
     throw new Error(e.error ?? `Erreur HTTP ${res.status}`);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);

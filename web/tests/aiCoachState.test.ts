@@ -3,9 +3,9 @@ import { DEFAULT_AI_LOCATION, DEFAULT_AI_MODEL, DEFAULT_AI_VOICE } from '@rcg/sh
 import {
   DEFAULT_AI_STATUS,
   loadAutoSpeakPref,
-  loadLiveCommentaryPref,
+  loadCoachPersonaPref,
   saveAutoSpeakPref,
-  saveLiveCommentaryPref,
+  saveCoachPersonaPref,
 } from '../src/state/useAiCoach';
 import { buildEnrichedAiPositionContext } from '../src/domain/aiPositionContext';
 
@@ -21,18 +21,20 @@ describe('useAiCoach defaults & localStorage helpers', () => {
   });
 
   it('handles missing window/localStorage gracefully without throwing', () => {
-    expect(loadLiveCommentaryPref()).toBe(false);
     expect(loadAutoSpeakPref()).toBe(false);
-    expect(() => saveLiveCommentaryPref(true)).not.toThrow();
+    expect(loadCoachPersonaPref()).toBeNull();
     expect(() => saveAutoSpeakPref(false)).not.toThrow();
+    expect(() => saveCoachPersonaPref('gm-r4-tal')).not.toThrow();
+    expect(() => saveCoachPersonaPref(null)).not.toThrow();
   });
 
-  it('enriches live AI context with Stockfish MultiPV lines and evaluations', () => {
+  it('enriches on-demand AI context with full game moves, Stockfish MultiPV lines and evaluations', () => {
     const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
     const ctx = buildEnrichedAiPositionContext({
       fen,
       sideToMove: 'b',
       playedSan: 'e4',
+      gameMovesSan: ['e4'],
       currentEval: {
         ply: 1,
         turn: 'b',
@@ -48,6 +50,7 @@ describe('useAiCoach defaults & localStorage helpers', () => {
 
     expect(ctx.evalAfterText).toBe('+0.35');
     expect(ctx.bestSan).toBe('c5');
+    expect(ctx.gameMovesSan).toEqual(['e4']);
     expect(ctx.alternatives).toHaveLength(2);
     expect(ctx.alternatives?.[0]?.pvSan).toEqual(['c5', 'Nf3']);
   });

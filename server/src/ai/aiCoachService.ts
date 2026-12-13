@@ -1,15 +1,17 @@
-import type {
-  AiChatMessage,
-  AiChatRequest,
-  AiChatResponse,
-  AiCoachRequest,
-  AiCoachResponse,
-  AiConfigPatch,
-  AiPositionContext,
-  AiReviewSummaryContext,
-  AiSpeakResponse,
-  AiStatusResponse,
-  AiTestResponse,
+import {
+  isValidCoachPersonaId,
+  type AiChatMessage,
+  type AiChatRequest,
+  type AiChatResponse,
+  type AiCoachRequest,
+  type AiCoachResponse,
+  type AiConfigPatch,
+  type AiGmStyleMove,
+  type AiPositionContext,
+  type AiReviewSummaryContext,
+  type AiSpeakResponse,
+  type AiStatusResponse,
+  type AiTestResponse,
 } from '@rcg/shared';
 import { PathGuardError } from '../security/pathGuard';
 import { AiConfigStore } from './aiConfigStore';
@@ -20,7 +22,12 @@ import {
   buildReviewSummaryPrompt,
 } from './chessPromptBuilder';
 import { GoogleTtsClient, type GoogleTtsSynthesizer } from './googleTtsClient';
-import { AiServiceError, VertexAiClient, type VertexTextGenerator } from './vertexClient';
+import {
+  AiRequestAbortedError,
+  AiServiceError,
+  VertexAiClient,
+  type VertexTextGenerator,
+} from './vertexClient';
 
 const FEN_RE = /^[1-8pnbrqkPNBRQK/]+ [wb] [KQkq-]+ [a-h36-]+ \d+ \d+$/;
 const RATE_WINDOW_MS = 60_000;
@@ -33,6 +40,35 @@ function assertValidFen(raw: unknown, field: string): string {
   return trimmed;
 }
 
+function parseCoachPersonaId(raw: unknown): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return null;
+  if (!isValidCoachPersonaId(raw)) {
+    throw new PathGuardError('Personnalité de coach inconnue');
+  }
+  return raw;
+}
+
+function parseGmStyleMove(raw: unknown): AiGmStyleMove | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new PathGuardError('Champ gmStyleMove invalide');
+  }
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.san !== 'string' || !obj.san.trim()) {
+    throw new PathGuardError('Coup de style GM invalide');
+  }
+  const pvSan = Array.isArray(obj.pvSan)
+    ? obj.pvSan.filter((s): s is string => typeof s === 'string').slice(0, 8)
+    : undefined;
+  return {
+    san: obj.san.trim().slice(0, 20),
+    ...(pvSan && pvSan.length > 0 ? { pvSan } : {}),
+    ...(typeof obj.matchesPlayed === 'boolean' ? { matchesPlayed: obj.matchesPlayed } : {}),
+    ...(typeof obj.differsFromStockfish === 'boolean' ? { differsFromStockfish: obj.differsFromStockfish } : {}),
+  };
+}
+
 function parsePositionContext(raw: unknown): AiPositionContext {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new PathGuardError('Contexte de position invalide');
@@ -40,11 +76,23 @@ function parsePositionContext(raw: unknown): AiPositionContext {
   const obj = raw as Record<string, unknown>;
   const fen = assertValidFen(obj.fen, 'context.fen');
   const fenBefore = obj.fenBefore !== undefined ? assertValidFen(obj.fenBefore, 'context.fenBefore') : undefined;
+  const coachPersonaId = parseCoachPersonaId(obj.coachPersonaId);
+  const gmStyleMove = parseGmStyleMove(obj.gmStyleMove);
+  const gameMovesSan = Array.isArray(obj.gameMovesSan)
+    ? obj.gameMovesSan
+        .filter((m): m is string => typeof m === 'string')
+        .map((m) => m.trim().slice(0, 20))
+        .filter((m) => m.length > 0)
+        .slice(0, 300)
+    : undefined;
 
   return {
     ...(obj as unknown as AiPositionContext),
     fen,
     fenBefore,
+    coachPersonaId,
+    gmStyleMove,
+    ...(gameMovesSan && gameMovesSan.length > 0 ? { gameMovesSan } : { gameMovesSan: undefined }),
   };
 }
 
@@ -59,7 +107,11 @@ function parseReviewSummaryContext(raw: unknown): AiReviewSummaryContext {
   if (!Array.isArray(obj.turningPoints)) {
     throw new PathGuardError('turningPoints invalide');
   }
-  return obj as unknown as AiReviewSummaryContext;
+  const coachPersonaId = parseCoachPersonaId(obj.coachPersonaId);
+  return {
+    ...(obj as unknown as AiReviewSummaryContext),
+    coachPersonaId,
+  };
 }
 
 function parseChatMessages(raw: unknown): AiChatMessage[] {
@@ -83,6 +135,35 @@ function parseChatMessages(raw: unknown): AiChatMessage[] {
     throw new PathGuardError('Le dernier message doit provenir de l’utilisateur');
   }
   return out;
+}
+
+function mergeAbortSignals(signals: Array<AbortSignal | undefined>): {
+  signal: AbortSignal | undefined;
+  cleanup: () => void;
+} {
+  const active = signals.filter((s): s is AbortSignal => s !== undefined);
+  if (active.length === 0) return { signal: undefined, cleanup: () => {} };
+  if (active.length === 1) return { signal: active[0], cleanup: () => {} };
+
+  const composite = new AbortController();
+  const listeners: Array<{ src: AbortSignal; fn: () => void }> = [];
+  for (const src of active) {
+    if (src.aborted) {
+      composite.abort();
+      break;
+    }
+    const fn = () => composite.abort();
+    src.addEventListener('abort', fn, { once: true });
+    listeners.push({ src, fn });
+  }
+  return {
+    signal: composite.signal,
+    cleanup: () => {
+      for (const { src, fn } of listeners) {
+        src.removeEventListener('abort', fn);
+      }
+    },
+  };
 }
 
 export class AiCoachService {
@@ -113,7 +194,7 @@ export class AiCoachService {
     this.rateHits.set(clientKey, recent);
   }
 
-  async testConnection(clientKey = 'local'): Promise<AiTestResponse> {
+  async testConnection(clientKey = 'local', abortSignal?: AbortSignal): Promise<AiTestResponse> {
     this.enforceRateLimit(clientKey);
     const cfg = this.configStore.resolve();
     if (!cfg.configured) {
@@ -126,17 +207,21 @@ export class AiCoachService {
     }
     const probeCfg = { ...cfg, enabled: true, available: true };
     try {
-      const res = await this.client.generate(probeCfg, buildConnectionTestPrompt());
+      const res = await this.client.generate(probeCfg, {
+        ...buildConnectionTestPrompt(),
+        ...(abortSignal ? { abortSignal } : {}),
+      });
       this.configStore.setLastErrorCode(null);
       return { ok: true, model: res.model, latencyMs: res.latencyMs };
     } catch (err) {
+      if (err instanceof AiRequestAbortedError) throw err;
       const aiErr = err instanceof AiServiceError ? err : new AiServiceError('offline', 'Connexion Vertex AI impossible.', 503);
       this.configStore.setLastErrorCode(aiErr.code);
       return { ok: false, model: cfg.model, code: aiErr.code, error: aiErr.message };
     }
   }
 
-  async askCoach(raw: unknown, clientKey = 'local'): Promise<AiCoachResponse> {
+  async askCoach(raw: unknown, clientKey = 'local', abortSignal?: AbortSignal): Promise<AiCoachResponse> {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
       throw new PathGuardError('Requête Prof IA invalide');
     }
@@ -173,26 +258,32 @@ export class AiCoachService {
       this.liveAbortController = currentLiveController;
     }
 
+    const mergedSignal = mergeAbortSignals([currentLiveController?.signal, abortSignal]);
+
     try {
-      const res = await this.client.generate(
-        cfg,
-        currentLiveController ? { ...promptReq, abortSignal: currentLiveController.signal } : promptReq,
-      );
+      const res = await this.client.generate(cfg, {
+        ...promptReq,
+        ...(mergedSignal.signal ? { abortSignal: mergedSignal.signal } : {}),
+      });
       this.configStore.setLastErrorCode(null);
       return { text: res.text, model: res.model, latencyMs: res.latencyMs };
     } catch (err) {
+      if (err instanceof AiRequestAbortedError) {
+        throw err;
+      }
       if (err instanceof AiServiceError) {
         this.configStore.setLastErrorCode(err.code);
       }
       throw err;
     } finally {
+      mergedSignal.cleanup();
       if (currentLiveController && this.liveAbortController === currentLiveController) {
         this.liveAbortController = null;
       }
     }
   }
 
-  async chat(raw: unknown, clientKey = 'local'): Promise<AiChatResponse> {
+  async chat(raw: unknown, clientKey = 'local', abortSignal?: AbortSignal): Promise<AiChatResponse> {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
       throw new PathGuardError('Requête discussion IA invalide');
     }
@@ -211,10 +302,16 @@ export class AiCoachService {
     this.enforceRateLimit(clientKey);
 
     try {
-      const res = await this.client.generate(cfg, buildChatPrompt(context, messages));
+      const res = await this.client.generate(cfg, {
+        ...buildChatPrompt(context, messages),
+        ...(abortSignal ? { abortSignal } : {}),
+      });
       this.configStore.setLastErrorCode(null);
       return { reply: res.text, model: res.model, latencyMs: res.latencyMs };
     } catch (err) {
+      if (err instanceof AiRequestAbortedError) {
+        throw err;
+      }
       if (err instanceof AiServiceError) {
         this.configStore.setLastErrorCode(err.code);
       }

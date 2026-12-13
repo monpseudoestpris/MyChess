@@ -38,8 +38,9 @@ export function useLearnHub(
   engines: readonly EngineConfig[],
   openingIndex: OpeningIndex | null,
   playerHistory: readonly CompetitionMatchRecord[] = [],
+  coachPersonaId: string | null = null,
 ) {
-  const coach = useCoachMode(active && tab === 'coach', engines, openingIndex);
+  const coach = useCoachMode(active && tab === 'coach', engines, openingIndex, coachPersonaId);
   const srs = useSrsTrainer(active && tab === 'srs', playerHistory);
   const tabiyas = useTabiyaSparring(active && tab === 'tabiyas', engines);
   const calculation = useBlindCalculation(active && tab === 'calculation', engines);
@@ -51,11 +52,12 @@ export function useLearnHub(
 
   let board: LearnBoardSnapshot | null = null;
   if (active && tab === 'coach') {
+    const coachLabel = coach.activePersona ? `Coach ${coach.activePersona.name}` : 'Coach';
     board = {
       ...coach.board,
       onMove: coach.actions.playPlayerMove,
       onFlip: coach.actions.toggleFlip,
-      topBannerTitle: `Coach (${coach.coachStrength === 'max' ? 'Niveau Max' : `${coach.coachStrength} Elo`})${coach.coachThinking ? ' · réfléchit…' : coach.evaluating ? ' · analyse…' : ''}`,
+      topBannerTitle: `${coachLabel} (${coach.coachStrength === 'max' ? 'Niveau Max' : `${coach.coachStrength} Elo`})${coach.coachThinking ? ' · réfléchit…' : coach.evaluating ? ' · analyse…' : ''}`,
       bottomBannerTitle: coach.pvPreview.preview
         ? `Aperçu variante : ${coach.pvPreview.preview.title}`
         : `Vous (${coach.playerColor === 'w' ? 'Blancs' : 'Noirs'})${coach.waitingToContinue ? ' · en pause' : ''}`,

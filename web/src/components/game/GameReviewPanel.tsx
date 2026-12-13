@@ -60,6 +60,8 @@ interface Props {
   aiVoiceAvailable?: boolean;
   aiAutoSpeak?: boolean;
   aiSpeaking?: AiSpeakingState;
+  coachPersonaId?: string | null;
+  coachPersonaName?: string | null;
   onSpeakAi?: (text: string, sourceId: string) => void | Promise<void>;
   onStopAiSpeaking?: () => void;
   onAskAiCoach?: (req: AiCoachRequest, signal?: AbortSignal) => Promise<AiCoachResponse>;
@@ -433,9 +435,9 @@ export function GameReviewPanel(p: Props) {
               {p.status === 'done' && p.aiAvailable && p.onAskAiCoach && (
                 <AiTutorCard
                   available={p.aiAvailable}
-                  contextKey={`review-summary-${p.report.moves.length}-${p.report.white.accuracy}-${p.report.black.accuracy}`}
-                  title="Synthèse pédagogique du Prof IA"
-                  buttonLabel="Résumer la partie (IA)"
+                  contextKey={`review-summary-${p.report.moves.length}-${p.report.white.accuracy}-${p.report.black.accuracy}-${p.coachPersonaId ?? 'neutral'}`}
+                  title={p.coachPersonaName ? `Synthèse de ${p.coachPersonaName} (IA)` : 'Synthèse pédagogique du Prof IA'}
+                  buttonLabel={p.coachPersonaName ? `Bilan par ${p.coachPersonaName} (IA)` : 'Résumer la partie (IA)'}
                   onAsk={p.onAskAiCoach}
                   voiceAvailable={p.aiVoiceAvailable}
                   autoSpeak={p.aiAutoSpeak}
@@ -610,8 +612,8 @@ export function GameReviewPanel(p: Props) {
                 {p.aiAvailable && p.onAskAiCoach && (
                   <AiTutorCard
                     available={p.aiAvailable}
-                    contextKey={`review-ply-${currentMove.ply}-${currentMove.san}`}
-                    title="Explication du coup (Prof IA)"
+                    contextKey={`review-ply-${currentMove.ply}-${currentMove.san}-${p.coachPersonaId ?? 'neutral'}`}
+                    title={p.coachPersonaName ? `L’avis de ${p.coachPersonaName} (IA)` : 'Explication du coup (Prof IA)'}
                     buttonLabel="Expliquer ce coup (IA)"
                     compact
                     onAsk={p.onAskAiCoach}

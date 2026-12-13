@@ -3,6 +3,8 @@ import {
   DEFAULT_AI_LOCATION,
   DEFAULT_AI_MODEL,
   DEFAULT_AI_VOICE,
+  getCoachPersonaProfile,
+  isValidCoachPersonaId,
   type AiChatMessage,
   type AiCoachRequest,
   type AiCoachResponse,
@@ -10,11 +12,12 @@ import {
   type AiPositionContext,
   type AiStatusResponse,
   type AiTestResponse,
+  type CoachPersonaProfile,
 } from '@rcg/shared';
 import { api } from '../services/apiClient';
 
-const LIVE_PREF_KEY = 'mychess.aiLiveCommentary.v1';
 const AUTO_SPEAK_PREF_KEY = 'mychess.aiAutoSpeak.v1';
+const COACH_PERSONA_PREF_KEY = 'mychess.coachPersona.v1';
 
 export const DEFAULT_AI_STATUS: AiStatusResponse = {
   configured: false,
@@ -37,22 +40,6 @@ export const DEFAULT_AI_STATUS: AiStatusResponse = {
   lastErrorCode: null,
 };
 
-export function loadLiveCommentaryPref(): boolean {
-  try {
-    return window.localStorage.getItem(LIVE_PREF_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function saveLiveCommentaryPref(enabled: boolean): void {
-  try {
-    window.localStorage.setItem(LIVE_PREF_KEY, enabled ? '1' : '0');
-  } catch {
-    /* sandbox / CSP */
-  }
-}
-
 export function loadAutoSpeakPref(): boolean {
   try {
     return window.localStorage.getItem(AUTO_SPEAK_PREF_KEY) === '1';
@@ -69,11 +56,34 @@ export function saveAutoSpeakPref(enabled: boolean): void {
   }
 }
 
+export function loadCoachPersonaPref(): string | null {
+  try {
+    const raw = window.localStorage.getItem(COACH_PERSONA_PREF_KEY);
+    return isValidCoachPersonaId(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCoachPersonaPref(personaId: string | null): void {
+  try {
+    if (personaId && isValidCoachPersonaId(personaId)) {
+      window.localStorage.setItem(COACH_PERSONA_PREF_KEY, personaId);
+    } else {
+      window.localStorage.removeItem(COACH_PERSONA_PREF_KEY);
+    }
+  } catch {
+    /* sandbox / CSP */
+  }
+}
+
 export interface LiveCommentaryState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   text: string | null;
   moveSan: string | null;
   error: string | null;
+  model?: string | null;
+  latencyMs?: number | null;
 }
 
 export interface AiSpeakingState {
@@ -89,10 +99,11 @@ export interface UseAiCoachApi {
   isAvailable: boolean;
   /** Vrai si la synthèse vocale Google TTS est disponible et activée. */
   voiceAvailable: boolean;
-  liveCommentaryEnabled: boolean;
-  setLiveCommentaryEnabled: (enabled: boolean) => void;
   autoSpeakEnabled: boolean;
   setAutoSpeakEnabled: (enabled: boolean) => void;
+  coachPersonaId: string | null;
+  coachPersona: CoachPersonaProfile | null;
+  setCoachPersonaId: (personaId: string | null) => void;
   liveCommentary: LiveCommentaryState;
   clearLiveCommentary: () => void;
   requestLiveCommentary: (context: AiPositionContext) => void;
@@ -109,13 +120,18 @@ export interface UseAiCoachApi {
 export function useAiCoach(): UseAiCoachApi {
   const [status, setStatus] = useState<AiStatusResponse>(DEFAULT_AI_STATUS);
   const [statusLoaded, setStatusLoaded] = useState(false);
-  const [liveCommentaryEnabled, setLiveCommentaryEnabledState] = useState<boolean>(loadLiveCommentaryPref);
   const [autoSpeakEnabled, setAutoSpeakEnabledState] = useState<boolean>(loadAutoSpeakPref);
+  const [coachPersonaId, setCoachPersonaIdState] = useState<string | null>(loadCoachPersonaPref);
+  const coachPersonaIdRef = useRef<string | null>(coachPersonaId);
+  coachPersonaIdRef.current = coachPersonaId;
+  const coachPersona = getCoachPersonaProfile(coachPersonaId);
   const [liveCommentary, setLiveCommentary] = useState<LiveCommentaryState>({
     status: 'idle',
     text: null,
     moveSan: null,
     error: null,
+    model: null,
+    latencyMs: null,
   });
   const [speaking, setSpeaking] = useState<AiSpeakingState>({
     status: 'idle',
@@ -124,11 +140,15 @@ export function useAiCoach(): UseAiCoachApi {
   });
 
   const liveAbortRef = useRef<AbortController | null>(null);
-  const liveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const liveSeqRef = useRef(0);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsSeqRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const autoSpeakEnabledRef = useRef(autoSpeakEnabled);
+  autoSpeakEnabledRef.current = autoSpeakEnabled;
+  const voiceEnabledRef = useRef(status.voiceEnabled);
+  voiceEnabledRef.current = status.voiceEnabled;
+  const speakTextRef = useRef<(text: string, sourceId: string) => Promise<void>>(async () => {});
 
   const stopSpeaking = useCallback(() => {
     ttsAbortRef.current?.abort();
@@ -164,7 +184,6 @@ export function useAiCoach(): UseAiCoachApi {
   }, [refreshStatus]);
 
   useEffect(() => () => {
-    if (liveDebounceRef.current) clearTimeout(liveDebounceRef.current);
     liveAbortRef.current?.abort();
     ttsAbortRef.current?.abort();
     if (audioRef.current) {
@@ -220,24 +239,7 @@ export function useAiCoach(): UseAiCoachApi {
     },
     [status.available, status.voiceEnabled, stopSpeaking],
   );
-
-  const setLiveCommentaryEnabled = useCallback(
-    (enabled: boolean) => {
-      setLiveCommentaryEnabledState(enabled);
-      saveLiveCommentaryPref(enabled);
-      if (!enabled) {
-        if (liveDebounceRef.current) {
-          clearTimeout(liveDebounceRef.current);
-          liveDebounceRef.current = null;
-        }
-        liveAbortRef.current?.abort();
-        liveAbortRef.current = null;
-        stopSpeaking();
-        setLiveCommentary({ status: 'idle', text: null, moveSan: null, error: null });
-      }
-    },
-    [stopSpeaking],
-  );
+  speakTextRef.current = speakText;
 
   const setAutoSpeakEnabled = useCallback(
     (enabled: boolean) => {
@@ -251,15 +253,23 @@ export function useAiCoach(): UseAiCoachApi {
   );
 
   const clearLiveCommentary = useCallback(() => {
-    if (liveDebounceRef.current) {
-      clearTimeout(liveDebounceRef.current);
-      liveDebounceRef.current = null;
-    }
     liveAbortRef.current?.abort();
     liveAbortRef.current = null;
+    liveSeqRef.current += 1;
     stopSpeaking();
-    setLiveCommentary({ status: 'idle', text: null, moveSan: null, error: null });
+    setLiveCommentary({ status: 'idle', text: null, moveSan: null, error: null, model: null, latencyMs: null });
   }, [stopSpeaking]);
+
+  const setCoachPersonaId = useCallback(
+    (nextId: string | null) => {
+      const normalized = isValidCoachPersonaId(nextId) ? nextId : null;
+      setCoachPersonaIdState(normalized);
+      coachPersonaIdRef.current = normalized;
+      saveCoachPersonaPref(normalized);
+      clearLiveCommentary();
+    },
+    [clearLiveCommentary],
+  );
 
   const saveConfig = useCallback(async (patch: AiConfigPatch): Promise<AiStatusResponse> => {
     const next = await api.updateAiConfig(patch);
@@ -275,8 +285,14 @@ export function useAiCoach(): UseAiCoachApi {
 
   const askCoach = useCallback(
     async (request: AiCoachRequest, signal?: AbortSignal): Promise<AiCoachResponse> => {
+      const activePersonaId = request.context.coachPersonaId !== undefined
+        ? request.context.coachPersonaId
+        : coachPersonaIdRef.current;
+      const enrichedRequest: AiCoachRequest = request.kind === 'review-summary'
+        ? { kind: 'review-summary', context: { ...request.context, coachPersonaId: activePersonaId } }
+        : { kind: request.kind, context: { ...request.context, coachPersonaId: activePersonaId } };
       try {
-        return await api.askAiCoach(request, signal);
+        return await api.askAiCoach(enrichedRequest, signal);
       } catch (err) {
         if (!(err instanceof DOMException && err.name === 'AbortError')) {
           void refreshStatus();
@@ -289,8 +305,14 @@ export function useAiCoach(): UseAiCoachApi {
 
   const sendChat = useCallback(
     async (context: AiPositionContext, messages: AiChatMessage[], signal?: AbortSignal): Promise<string> => {
+      const activePersonaId = context.coachPersonaId !== undefined
+        ? context.coachPersonaId
+        : coachPersonaIdRef.current;
       try {
-        const res = await api.chatAiCoach({ context, messages }, signal);
+        const res = await api.chatAiCoach(
+          { context: { ...context, coachPersonaId: activePersonaId }, messages },
+          signal,
+        );
         return res.reply;
       } catch (err) {
         if (!(err instanceof DOMException && err.name === 'AbortError')) {
@@ -304,58 +326,58 @@ export function useAiCoach(): UseAiCoachApi {
 
   const requestLiveCommentary = useCallback(
     (context: AiPositionContext) => {
-      if (!status.available || !liveCommentaryEnabled) return;
-      if (liveDebounceRef.current) {
-        clearTimeout(liveDebounceRef.current);
-        liveDebounceRef.current = null;
-      }
+      if (!status.available) return;
       liveAbortRef.current?.abort();
       const seq = ++liveSeqRef.current;
+      const activePersonaId = context.coachPersonaId !== undefined
+        ? context.coachPersonaId
+        : coachPersonaIdRef.current;
+      const enrichedContext: AiPositionContext = { ...context, coachPersonaId: activePersonaId };
 
-      setLiveCommentary((prev) => ({
+      setLiveCommentary({
         status: 'loading',
-        text: prev.text,
-        moveSan: context.playedSan ?? prev.moveSan,
+        text: null,
+        moveSan: enrichedContext.playedSan ?? null,
         error: null,
-      }));
+        model: null,
+        latencyMs: null,
+      });
 
-      // Déclenchement asynchrone avec léger debounce (350 ms) : ne bloque jamais la partie
-      // et évite d'annuler un appel quand le moteur répond juste après le coup humain.
-      liveDebounceRef.current = setTimeout(() => {
-        liveDebounceRef.current = null;
-        if (seq !== liveSeqRef.current) return;
-        const controller = new AbortController();
-        liveAbortRef.current = controller;
+      const controller = new AbortController();
+      liveAbortRef.current = controller;
 
-        api
-          .askAiCoach({ kind: 'live-commentary', context }, controller.signal)
-          .then((res) => {
-            if (seq !== liveSeqRef.current) return;
-            setLiveCommentary({
-              status: 'ready',
-              text: res.text,
-              moveSan: context.playedSan ?? null,
-              error: null,
-            });
-            if (status.voiceEnabled && autoSpeakEnabled) {
-              void speakText(res.text, 'live');
-            }
-          })
-          .catch((err: unknown) => {
-            if (seq !== liveSeqRef.current) return;
-            if (err instanceof DOMException && err.name === 'AbortError') return;
-            const message = err instanceof Error ? err.message : 'Prof IA indisponible.';
-            setLiveCommentary({
-              status: 'error',
-              text: null,
-              moveSan: context.playedSan ?? null,
-              error: message,
-            });
-            void refreshStatus();
+      api
+        .askAiCoach({ kind: 'live-commentary', context: enrichedContext }, controller.signal)
+        .then((res) => {
+          if (seq !== liveSeqRef.current) return;
+          setLiveCommentary({
+            status: 'ready',
+            text: res.text,
+            moveSan: enrichedContext.playedSan ?? null,
+            error: null,
+            model: res.model,
+            latencyMs: res.latencyMs,
           });
-      }, 350);
+          if (voiceEnabledRef.current && autoSpeakEnabledRef.current) {
+            void speakTextRef.current(res.text, 'live');
+          }
+        })
+        .catch((err: unknown) => {
+          if (seq !== liveSeqRef.current) return;
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          const message = err instanceof Error ? err.message : 'Prof IA indisponible.';
+          setLiveCommentary({
+            status: 'error',
+            text: null,
+            moveSan: enrichedContext.playedSan ?? null,
+            error: message,
+            model: null,
+            latencyMs: null,
+          });
+          void refreshStatus();
+        });
     },
-    [status.available, status.voiceEnabled, liveCommentaryEnabled, autoSpeakEnabled, speakText, refreshStatus],
+    [status.available, refreshStatus],
   );
 
   return {
@@ -363,10 +385,11 @@ export function useAiCoach(): UseAiCoachApi {
     statusLoaded,
     isAvailable: status.available,
     voiceAvailable: status.available && status.voiceEnabled,
-    liveCommentaryEnabled,
-    setLiveCommentaryEnabled,
     autoSpeakEnabled,
     setAutoSpeakEnabled,
+    coachPersonaId,
+    coachPersona,
+    setCoachPersonaId,
     liveCommentary,
     clearLiveCommentary,
     requestLiveCommentary,

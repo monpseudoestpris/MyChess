@@ -7,13 +7,16 @@ export interface VertexGenerateTurn {
   text: string;
 }
 
+export type VertexThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM';
+
 export interface VertexGenerateRequest {
   systemInstruction: string;
   contents: VertexGenerateTurn[];
   maxOutputTokens: number;
   temperature?: number;
   timeoutMs?: number;
-  thinkingLevel?: 'LOW' | 'MEDIUM';
+  thinkingLevel?: VertexThinkingLevel;
+  modelOverride?: string;
   abortSignal?: AbortSignal;
 }
 
@@ -36,6 +39,38 @@ export class AiServiceError extends Error {
     super(message);
     this.name = 'AiServiceError';
   }
+}
+
+export class AiRequestAbortedError extends Error {
+  constructor(message = 'Requête Vertex AI annulée.') {
+    super(message);
+    this.name = 'AiRequestAbortedError';
+  }
+}
+
+export interface VertexThinkingConfigPayload {
+  thinkingLevel?: string;
+  thinkingBudget?: number;
+  includeThoughts?: boolean;
+}
+
+/** Adapte thinkingConfig selon la génération du modèle Gemini pour éviter les 400 ou le thinking par défaut. */
+export function buildThinkingConfig(
+  model: string,
+  level?: VertexThinkingLevel,
+): VertexThinkingConfigPayload | undefined {
+  if (!level) return undefined;
+  if (/^gemini-3(?:\.\d+)?-flash-lite/i.test(model)) {
+    return { thinkingLevel: level, includeThoughts: false };
+  }
+  if (/^gemini-[34]/i.test(model)) {
+    // gemini-3.8-flash et gemini-4-* rejettent MINIMAL (400 INVALID_ARGUMENT).
+    return { thinkingLevel: level === 'MINIMAL' ? 'LOW' : level, includeThoughts: false };
+  }
+  if (/^gemini-2\.5-flash/i.test(model)) {
+    return { thinkingBudget: level === 'MEDIUM' ? 512 : 0, includeThoughts: false };
+  }
+  return undefined;
 }
 
 export function classifyVertexError(err: unknown): AiServiceError {
@@ -156,6 +191,7 @@ interface SdkClientLike {
         abortSignal?: AbortSignal;
         thinkingConfig?: {
           thinkingLevel?: string;
+          thinkingBudget?: number;
           includeThoughts?: boolean;
         };
       };
@@ -207,6 +243,7 @@ export class VertexAiClient implements VertexTextGenerator {
       throw new AiServiceError('disabled', 'Prof IA désactivé dans les paramètres.', 503);
     }
 
+    const effectiveModel = req.modelOverride ?? cfg.model;
     const timeoutMs = req.timeoutMs ?? 45_000;
     const controller = new AbortController();
     const onExternalAbort = () => controller.abort();
@@ -214,14 +251,18 @@ export class VertexAiClient implements VertexTextGenerator {
       if (req.abortSignal.aborted) controller.abort();
       else req.abortSignal.addEventListener('abort', onExternalAbort, { once: true });
     }
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
     const started = Date.now();
 
     try {
       const client = this.getClient(cfg);
-      const supportsThinkingLevel = /^gemini-4/i.test(cfg.model);
+      const thinkingConfig = buildThinkingConfig(effectiveModel, req.thinkingLevel);
       const response = await client.models.generateContent({
-        model: cfg.model,
+        model: effectiveModel,
         contents: req.contents.map((turn) => ({
           role: turn.role,
           parts: [{ text: turn.text }],
@@ -231,14 +272,7 @@ export class VertexAiClient implements VertexTextGenerator {
           maxOutputTokens: req.maxOutputTokens,
           temperature: req.temperature ?? 0.35,
           abortSignal: controller.signal,
-          ...(supportsThinkingLevel && req.thinkingLevel
-            ? {
-                thinkingConfig: {
-                  thinkingLevel: req.thinkingLevel,
-                  includeThoughts: false,
-                },
-              }
-            : {}),
+          ...(thinkingConfig ? { thinkingConfig } : {}),
         },
       });
 
@@ -250,12 +284,15 @@ export class VertexAiClient implements VertexTextGenerator {
 
       return {
         text,
-        model: cfg.model,
+        model: effectiveModel,
         latencyMs: Date.now() - started,
       };
     } catch (err) {
-      if (controller.signal.aborted) {
+      if (timedOut) {
         throw new AiServiceError('timeout', 'Délai dépassé lors de la réponse de Vertex AI.', 504);
+      }
+      if (req.abortSignal?.aborted) {
+        throw new AiRequestAbortedError();
       }
       throw classifyVertexError(err);
     } finally {

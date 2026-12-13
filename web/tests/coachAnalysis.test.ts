@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PlyEval } from '@rcg/shared';
+import { getCoachPersonaProfile, type PlyEval } from '@rcg/shared';
 import { buildCoachMoveFeedback, classifyCoachMove } from '../src/domain/learn/coachAnalysis';
 
 describe('coachAnalysis', () => {
@@ -52,5 +52,78 @@ describe('coachAnalysis', () => {
     expect(fb.risks.length).toBeGreaterThan(0);
     expect(fb.risks[0]?.severity).toBe('critical');
     expect(fb.risks[0]?.pvSan?.[0]).toBe('Qh4#');
+  });
+
+  it('personnalise le commentaire hors-ligne et extrait gmStyleChoice quand le style GM diverge ou converge', () => {
+    const fenStart = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const fenAfter = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const evalBefore: PlyEval = {
+      ply: 0,
+      turn: 'w',
+      bestMove: 'd2d4',
+      score: { kind: 'cp', value: 30 },
+      lines: [
+        { rank: 1, score: { kind: 'cp', value: 30 }, pv: ['d2d4', 'd7d5'] },
+        { rank: 2, score: { kind: 'cp', value: 25 }, pv: ['e2e4', 'c7c5'] },
+      ],
+    };
+    const evalAfter: PlyEval = {
+      ply: 1,
+      turn: 'b',
+      bestMove: 'c7c5',
+      score: { kind: 'cp', value: -25 },
+      lines: [{ rank: 1, score: { kind: 'cp', value: -25 }, pv: ['c7c5', 'g1f3'] }],
+    };
+    const gmEvalBefore: PlyEval = {
+      ply: 0,
+      turn: 'w',
+      bestMove: 'e2e4',
+      score: { kind: 'cp', value: 42 },
+      lines: [{ rank: 1, score: { kind: 'cp', value: 42 }, pv: ['e2e4', 'c7c5', 'g1f3'] }],
+    };
+
+    const tal = getCoachPersonaProfile('gm-r4-tal');
+    expect(tal).not.toBeNull();
+    const fbTal = buildCoachMoveFeedback({
+      ply: 1,
+      side: 'w',
+      playedUci: 'e2e4',
+      playedSan: 'e4',
+      fenBefore: fenStart,
+      fenAfter,
+      evalBefore,
+      evalAfter,
+      coachPersona: tal,
+      gmEvalBefore,
+    });
+    expect(fbTal.coachPersonaName).toBe('Mikhaïl Tal');
+    expect(fbTal.gmStyleChoice?.san).toBe('e4');
+    expect(fbTal.gmStyleChoice?.matchesPlayed).toBe(true);
+    expect(fbTal.gmStyleChoice?.differsFromObjective).toBe(true);
+    expect(fbTal.gmStyleChoice?.commentary).toContain('Magicien de Riga');
+
+    const petrosian = getCoachPersonaProfile('gm-r4-petrosian');
+    const fbPetrosian = buildCoachMoveFeedback({
+      ply: 1,
+      side: 'w',
+      playedUci: 'e2e4',
+      playedSan: 'e4',
+      fenBefore: fenStart,
+      fenAfter,
+      evalBefore,
+      evalAfter,
+      coachPersona: petrosian,
+      gmEvalBefore: {
+        ply: 0,
+        turn: 'w',
+        bestMove: 'd2d4',
+        score: { kind: 'cp', value: 35 },
+        lines: [{ rank: 1, score: { kind: 'cp', value: 35 }, pv: ['d2d4', 'g8f6'] }],
+      },
+    });
+    expect(fbPetrosian.coachPersonaName).toBe('Tigran Petrossian');
+    expect(fbPetrosian.gmStyleChoice?.san).toBe('d4');
+    expect(fbPetrosian.gmStyleChoice?.matchesPlayed).toBe(false);
+    expect(fbPetrosian.gmStyleChoice?.differsFromObjective).toBe(false);
   });
 });

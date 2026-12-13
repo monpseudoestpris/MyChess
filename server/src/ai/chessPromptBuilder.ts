@@ -1,8 +1,9 @@
-import type {
-  AiChatMessage,
-  AiCoachKind,
-  AiPositionContext,
-  AiReviewSummaryContext,
+import {
+  getCoachPersonaProfile,
+  type AiChatMessage,
+  type AiCoachKind,
+  type AiPositionContext,
+  type AiReviewSummaryContext,
 } from '@rcg/shared';
 import type { VertexGenerateRequest, VertexGenerateTurn } from './vertexClient';
 
@@ -15,10 +16,35 @@ const SYSTEM_BASE = [
   '4. N’utilise ni HTML, ni images, ni liens externes. Formate en courts paragraphes ou puces simples.',
 ].join('\n');
 
+function buildSystemInstruction(personaId: string | null | undefined, modeSuffix: string): string {
+  const profile = getCoachPersonaProfile(personaId);
+  if (!profile) return `${SYSTEM_BASE}\n${modeSuffix}`;
+  const personaBlock = [
+    `PERSONNALITÉ DU COACH : Tu incarnes ${profile.name} (${profile.epithet}). Parle à la première personne (« je ») avec le ton, la philosophie échiquéenne et le regard pédagogique de ${profile.name} : ${profile.philosophyPrompt}`,
+    `IMPORTANT : Même en incarnant ${profile.name}, respecte absolument la règle n°1 : ne cite que des coups légaux présents dans <chess_context> (vérité Stockfish et, le cas échéant, ton coup de style moteur). Si ton coup de style moteur diffère de Stockfish, présente d'abord honnêtement l'évaluation objective puis mentionne ta préférence de style.`,
+  ].join('\n');
+  return `${SYSTEM_BASE}\n${personaBlock}\n${modeSuffix}`;
+}
+
 function sanitizeInline(value: string | undefined, maxLen = 200): string | undefined {
   if (!value) return undefined;
   const cleaned = value.replace(/[\r\n\0]+/g, ' ').replace(/[<>]/g, '').trim();
   return cleaned ? cleaned.slice(0, maxLen) : undefined;
+}
+
+function formatNumberedMoves(moves: readonly string[]): string {
+  const parts: string[] = [];
+  const capped = moves.slice(0, 300);
+  for (let i = 0; i < capped.length; i += 1) {
+    const clean = sanitizeInline(capped[i], 20);
+    if (!clean) continue;
+    if (i % 2 === 0) {
+      parts.push(`${Math.floor(i / 2) + 1}. ${clean}`);
+    } else {
+      parts.push(clean);
+    }
+  }
+  return parts.join(' ');
 }
 
 function formatPositionFacts(ctx: AiPositionContext): string {
@@ -32,7 +58,7 @@ function formatPositionFacts(ctx: AiPositionContext): string {
   if (ctx.openingName || ctx.openingEco) {
     lines.push(`Ouverture : ${[sanitizeInline(ctx.openingEco, 12), sanitizeInline(ctx.openingName, 80)].filter(Boolean).join(' — ')}`);
   }
-  if (ctx.playedSan) lines.push(`Coup joué : ${sanitizeInline(ctx.playedSan, 20)}`);
+  if (ctx.playedSan) lines.push(`Dernier coup joué : ${sanitizeInline(ctx.playedSan, 20)}`);
   if (ctx.bestSan) lines.push(`Meilleur coup Stockfish : ${sanitizeInline(ctx.bestSan, 20)}`);
   if (ctx.classification) lines.push(`Verdict : ${sanitizeInline(ctx.classification, 32)}`);
   if (ctx.evalBeforeText || ctx.evalAfterText) {
@@ -43,6 +69,12 @@ function formatPositionFacts(ctx: AiPositionContext): string {
   }
   if (typeof ctx.winLoss === 'number' && Number.isFinite(ctx.winLoss)) {
     lines.push(`Perte Win% : ${ctx.winLoss.toFixed(1)} %`);
+  }
+  if (ctx.gameMovesSan && ctx.gameMovesSan.length > 0) {
+    const formatted = formatNumberedMoves(ctx.gameMovesSan);
+    if (formatted) lines.push(`Historique complet de la partie : ${formatted}`);
+  } else if (ctx.recentMovesSan && ctx.recentMovesSan.length > 0) {
+    lines.push(`Derniers coups : ${ctx.recentMovesSan.slice(-12).map((m) => sanitizeInline(m, 16)).filter(Boolean).join(' ')}`);
   }
   if (ctx.alternatives && ctx.alternatives.length > 0) {
     lines.push('Meilleures suites Stockfish :');
@@ -59,11 +91,17 @@ function formatPositionFacts(ctx: AiPositionContext): string {
       if (clean) lines.push(`- ${clean}`);
     }
   }
-  if (ctx.recentMovesSan && ctx.recentMovesSan.length > 0) {
-    lines.push(`Derniers coups : ${ctx.recentMovesSan.slice(-12).map((m) => sanitizeInline(m, 16)).filter(Boolean).join(' ')}`);
-  }
   if (ctx.puzzleThemes && ctx.puzzleThemes.length > 0) {
     lines.push(`Thèmes tactiques : ${ctx.puzzleThemes.slice(0, 8).map((t) => sanitizeInline(t, 40)).filter(Boolean).join(', ')}`);
+  }
+  if (ctx.gmStyleMove?.san) {
+    const pv = ctx.gmStyleMove.pvSan?.slice(0, 6).map((m) => sanitizeInline(m, 16)).filter(Boolean).join(' ');
+    const notes = [
+      ctx.gmStyleMove.matchesPlayed ? 'identique au coup joué par l’élève' : '',
+      ctx.gmStyleMove.differsFromStockfish ? 'diffère du choix n°1 de Stockfish' : '',
+    ].filter(Boolean);
+    const notePart = notes.length > 0 ? ` (${notes.join(', ')})` : '';
+    lines.push(`Coup de style du Grand Maître (moteur Rodent personnalité) : ${sanitizeInline(ctx.gmStyleMove.san, 20) ?? ''}${pv ? ` — suite : ${pv}` : ''}${notePart}`);
   }
   return `<chess_context>\n${lines.join('\n')}\n</chess_context>`;
 }
@@ -110,16 +148,19 @@ export function buildCoachPrompt(
 
   if (kind === 'live-commentary') {
     return {
-      systemInstruction: `${SYSTEM_BASE}\nMode COMMENTAIRE EN DIRECT : réponds en 1 à 2 phrases très courtes (max 45 mots), vivantes et concrètes sur le coup qui vient d'être joué.`,
+      systemInstruction: buildSystemInstruction(
+        ctx.coachPersonaId,
+        "Mode COMMENTAIRE DE PARTIE À LA DEMANDE : la partie est en pause pour que l'élève puisse lire ton analyse. Rédige un commentaire clair, vivant et structuré en 3 courts points : (1) le déroulé et l'évolution de la partie depuis le début, (2) les forces, faiblesses et menaces concrètes de la position actuelle, (3) le plan conseillé pour la suite.",
+      ),
       contents: [
         {
           role: 'user',
-          text: `${facts}\nDonne un commentaire bref et utile sur le dernier coup joué.`,
+          text: `${facts}\nAnalyse cette partie depuis le début ainsi que la position actuelle pour l'élève.`,
         },
       ],
-      maxOutputTokens: 1536,
-      temperature: 0.4,
-      timeoutMs: 30_000,
+      maxOutputTokens: 2048,
+      temperature: 0.35,
+      timeoutMs: 90_000,
       thinkingLevel: 'LOW',
     };
   }
@@ -134,7 +175,10 @@ export function buildCoachPrompt(
         ? 'Donne un indice de niveau 1 (léger) : indique uniquement le motif tactique ou la zone du plateau à observer, sans nommer la pièce exacte ni le coup.'
         : 'Donne un indice de niveau 2 (plus précis) : oriente vers le type de pièce ou la menace à exploiter, MAIS sans jamais donner le coup ni la case d’arrivée.';
     return {
-      systemInstruction: `${SYSTEM_BASE}\nMode INDICE ANTI-SPOILER : tu aides l'élève à trouver seul. INTERDICTION ABSOLUE de donner le coup gagnant, la notation SAN ou la case d'arrivée de la solution. Maximum 3 phrases.`,
+      systemInstruction: buildSystemInstruction(
+        ctx.coachPersonaId,
+        "Mode INDICE ANTI-SPOILER : tu aides l'élève à trouver seul. INTERDICTION ABSOLUE de donner le coup gagnant, la notation SAN ou la case d'arrivée de la solution. Maximum 3 phrases.",
+      ),
       contents: [
         {
           role: 'user',
@@ -149,14 +193,17 @@ export function buildCoachPrompt(
   }
 
   return {
-    systemInstruction: `${SYSTEM_BASE}\nMode EXPLICATION DE COUP : explique clairement en 3 à 5 phrases : (1) ce que fait le coup joué (et pourquoi c'est bon ou problématique), (2) l'idée du meilleur coup/plan Stockfish, (3) le conseil pratique à retenir.`,
+    systemInstruction: buildSystemInstruction(
+      ctx.coachPersonaId,
+      "Mode EXPLICATION DE COUP : appuie-toi directement sur l'analyse Stockfish fournie sans recalculer l'échiquier. Explique clairement en 3 à 5 phrases : (1) ce que fait le coup joué (et pourquoi c'est bon ou problématique), (2) l'idée du meilleur coup/plan Stockfish, (3) le conseil pratique à retenir.",
+    ),
     contents: [
       {
         role: 'user',
         text: `${facts}\nExplique ce coup et le meilleur plan à l'élève.`,
       },
     ],
-    maxOutputTokens: 2048,
+    maxOutputTokens: 1024,
     temperature: 0.35,
     timeoutMs: 45_000,
     thinkingLevel: 'LOW',
@@ -166,7 +213,10 @@ export function buildCoachPrompt(
 export function buildReviewSummaryPrompt(ctx: AiReviewSummaryContext): VertexGenerateRequest {
   const facts = formatReviewSummaryFacts(ctx);
   return {
-    systemInstruction: `${SYSTEM_BASE}\nMode BILAN DE PARTIE : rédige une synthèse pédagogique structurée en 3 courtes parties : (1) Ce qui a bien fonctionné, (2) Les 1 ou 2 tournants décisifs à retenir, (3) Un axe d'entraînement concret pour la prochaine partie.`,
+    systemInstruction: buildSystemInstruction(
+      ctx.coachPersonaId,
+      "Mode BILAN DE PARTIE : rédige une synthèse pédagogique structurée en 3 courtes parties : (1) Ce qui a bien fonctionné, (2) Les 1 ou 2 tournants décisifs à retenir, (3) Un axe d'entraînement concret pour la prochaine partie.",
+    ),
     contents: [
       {
         role: 'user',
@@ -204,7 +254,10 @@ export function buildChatPrompt(
   }
 
   return {
-    systemInstruction: `${SYSTEM_BASE}\nMode DISCUSSION CONTEXTUELLE : réponds directement à la question de l'élève sur la position courante en restant concis (4 à 6 phrases max sauf si une explication plus détaillée est demandée).`,
+    systemInstruction: buildSystemInstruction(
+      ctx.coachPersonaId,
+      "Mode DISCUSSION CONTEXTUELLE : réponds directement à la question de l'élève sur la position courante en restant concis (4 à 6 phrases max sauf si une explication plus détaillée est demandée).",
+    ),
     contents: turns,
     maxOutputTokens: 2048,
     temperature: 0.35,
@@ -217,9 +270,9 @@ export function buildConnectionTestPrompt(): VertexGenerateRequest {
   return {
     systemInstruction: 'Réponds uniquement par "OK".',
     contents: [{ role: 'user', text: 'Ping' }],
-    maxOutputTokens: 512,
+    maxOutputTokens: 128,
     temperature: 0,
     timeoutMs: 30_000,
-    thinkingLevel: 'LOW',
+    thinkingLevel: 'MINIMAL',
   };
 }

@@ -14,6 +14,7 @@ import {
   type ServerMessage,
   type UciInfoLine,
 } from '@rcg/shared';
+import { isBookOptionName, resolveEngineBookOptionValue } from '../match/bookPathResolver';
 import { UciEngineProcess } from '../uci/uciProcess';
 
 type Send = (m: ServerMessage) => void;
@@ -26,15 +27,20 @@ export interface ReviewStartRequest {
   preset: ReviewPresetId;
   timePerPlyMs?: number;
   multipv?: number;
+  personality?: string;
+  slot?: 'primary' | 'style';
 }
 
 export interface GameReviewerOptions {
   /** Autorise un binaire non exécutable (ex. script Node de test) */
   skipExecCheck?: boolean;
+  /** Chargeur de fichier de personnalité `.txt` pour les sondes de style Rodent. */
+  loadPersonality?: (cfg: EngineConfig, file: string) => Array<[string, string]>;
 }
 
 const MOVE_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const FEN_RE = /^[1-8pnbrqkPNBRQK/]+ [wb] [KQkq-]+ (-|[a-h][36]) \d+ \d+$/;
+const PERSONALITY_FILE_RE = /^[a-zA-Z0-9._-]+\.(?:txt|ini)$/i;
 
 interface ActiveRun {
   reviewId: string;
@@ -55,6 +61,7 @@ interface ValidatedReviewParams {
   startTurn: PieceColor;
   timePerPlyMs?: number;
   multipv: number;
+  personality?: string;
 }
 
 function validateRequest(req: ReviewStartRequest): ValidatedReviewParams {
@@ -63,6 +70,20 @@ function validateRequest(req: ReviewStartRequest): ValidatedReviewParams {
   }
   if (typeof req.engineId !== 'string' || !req.engineId.trim()) {
     throw new Error('Identifiant de moteur manquant');
+  }
+  if (req.slot !== undefined && req.slot !== 'primary' && req.slot !== 'style') {
+    throw new Error('Slot d\'analyse invalide');
+  }
+  let personality: string | undefined;
+  if (req.personality !== undefined) {
+    if (typeof req.personality !== 'string') {
+      throw new Error('Nom de personnalité invalide');
+    }
+    const trimmed = req.personality.trim();
+    if (!trimmed || trimmed.length > 128 || trimmed.includes('..') || !PERSONALITY_FILE_RE.test(trimmed)) {
+      throw new Error('Nom de personnalité invalide');
+    }
+    personality = trimmed;
   }
   if (req.startFen !== 'startpos' && (typeof req.startFen !== 'string' || !FEN_RE.test(req.startFen))) {
     throw new Error('FEN initiale invalide');
@@ -106,7 +127,13 @@ function validateRequest(req: ReviewStartRequest): ValidatedReviewParams {
   const startTurn: PieceColor = req.startFen === 'startpos'
     ? 'w'
     : (req.startFen.split(' ')[1] === 'b' ? 'b' : 'w');
-  return { presetSpec, startTurn, ...(timePerPlyMs !== undefined ? { timePerPlyMs } : {}), multipv };
+  return {
+    presetSpec,
+    startTurn,
+    ...(timePerPlyMs !== undefined ? { timePerPlyMs } : {}),
+    multipv,
+    ...(personality !== undefined ? { personality } : {}),
+  };
 }
 
 /**
@@ -170,12 +197,13 @@ export class GameReviewer {
     req: ReviewStartRequest,
     params: ValidatedReviewParams,
   ): Promise<void> {
-    const { presetSpec, startTurn, timePerPlyMs, multipv } = params;
+    const { presetSpec, startTurn, timePerPlyMs, multipv, personality } = params;
     const totalPlies = req.moves.length + 1;
     let completed = 0;
     let fatalError: string | null = null;
 
-    const args = [...cfg.args, ...(cfg.dialect === 'rodent5' && cfg.allOptions ? ['alloptions'] : [])];
+    const useAllOptions = cfg.dialect === 'rodent5' && (cfg.allOptions || Boolean(personality));
+    const args = [...cfg.args, ...(useAllOptions && !cfg.args.includes('alloptions') ? ['alloptions'] : [])];
     const proc = new UciEngineProcess({
       binaryPath: cfg.binaryPath,
       args,
@@ -196,8 +224,37 @@ export class GameReviewer {
         }
       }
 
+      if (personality) {
+        if (!this.options.loadPersonality) {
+          throw new Error('Chargeur de personnalités indisponible');
+        }
+        const trustFile = cfg.dialect === 'rodent4' || cfg.dialect === 'rodent5';
+        const pairs = this.options.loadPersonality(cfg, personality);
+        for (const [name, rawValue] of pairs) {
+          if (name.toLowerCase() === 'personalityfile') continue;
+          const value = isBookOptionName(name)
+            ? resolveEngineBookOptionValue(cfg.binaryPath, cfg.dialect, rawValue)
+            : rawValue;
+          const spec = known.get(name.toLowerCase());
+          if (spec) {
+            proc.setOption(spec.name, spec.type === 'spin' ? clampSpin(value, spec.min, spec.max) : value);
+          } else if (trustFile) {
+            proc.setOption(name, value);
+          }
+        }
+      }
+
+      // Toujours désactiver le bridage Elo et les livres d'ouvertures après la personnalité
+      // afin de garantir l'émission des lignes MultiPV dès le coup 1.
       const limitOpt = known.get('uci_limitstrength');
       if (limitOpt) proc.setOption(limitOpt.name, 'false');
+      else if (cfg.dialect === 'rodent4' || cfg.dialect === 'rodent5') proc.setOption('UCI_LimitStrength', 'false');
+
+      if (cfg.dialect === 'rodent4') {
+        proc.setOption(known.get('usebook')?.name ?? 'UseBook', 'false');
+      } else if (cfg.dialect === 'rodent5') {
+        proc.setOption(known.get('ownbook')?.name ?? 'OwnBook', 'false');
+      }
 
       const wdlOpt = known.get('uci_showwdl');
       if (wdlOpt) proc.setOption(wdlOpt.name, 'true');

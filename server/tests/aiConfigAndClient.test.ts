@@ -4,7 +4,13 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_AI_LOCATION, DEFAULT_AI_MODEL } from '@rcg/shared';
 import { AiConfigStore } from '../src/ai/aiConfigStore';
-import { AiServiceError, VertexAiClient, classifyVertexError } from '../src/ai/vertexClient';
+import {
+  AiRequestAbortedError,
+  AiServiceError,
+  VertexAiClient,
+  buildThinkingConfig,
+  classifyVertexError,
+} from '../src/ai/vertexClient';
 
 const tempDirs: string[] = [];
 
@@ -191,5 +197,93 @@ describe('VertexAiClient', () => {
     expect(classifyVertexError(new Error('404 Model not found')).code).toBe('model');
     expect(classifyVertexError(new Error('Request aborted due to timeout')).code).toBe('timeout');
     expect(classifyVertexError(new AiServiceError('quota', 'q', 429)).code).toBe('quota');
+  });
+
+  it('builds thinkingConfig per Gemini generation and passes it on Gemini 3.8, 3.5-lite, 4 and 2.5', async () => {
+    expect(buildThinkingConfig('gemini-3.8-flash', 'MINIMAL')).toEqual({ thinkingLevel: 'LOW', includeThoughts: false });
+    expect(buildThinkingConfig('gemini-3.5-flash-lite', 'MINIMAL')).toEqual({
+      thinkingLevel: 'MINIMAL',
+      includeThoughts: false,
+    });
+    expect(buildThinkingConfig('gemini-4-hydrogen', 'LOW')).toEqual({ thinkingLevel: 'LOW', includeThoughts: false });
+    expect(buildThinkingConfig('gemini-2.5-flash', 'MINIMAL')).toEqual({
+      thinkingBudget: 0,
+      includeThoughts: false,
+    });
+    expect(buildThinkingConfig('gemini-2.5-flash', 'MEDIUM')).toEqual({
+      thinkingBudget: 512,
+      includeThoughts: false,
+    });
+
+    const captured: Array<{ model: string; thinkingConfig: unknown }> = [];
+    const client = new VertexAiClient(() => ({
+      models: {
+        async generateContent(params) {
+          captured.push({ model: params.model, thinkingConfig: params.config?.thinkingConfig });
+          return { text: 'Coup solide.' };
+        },
+      },
+    }));
+
+    const store = new AiConfigStore(makeTempFile(), {
+      GOOGLE_CLOUD_PROJECT: 'chess-proj',
+      VERTEX_MODEL: 'gemini-3.8-flash',
+    });
+    await client.generate(store.resolve(), {
+      systemInstruction: 'Coach',
+      contents: [{ role: 'user', text: 'e4' }],
+      maxOutputTokens: 256,
+      thinkingLevel: 'MINIMAL',
+    });
+    await client.generate(store.resolve(), {
+      systemInstruction: 'Coach',
+      contents: [{ role: 'user', text: 'e4' }],
+      maxOutputTokens: 256,
+      thinkingLevel: 'MINIMAL',
+      modelOverride: 'gemini-3.5-flash-lite',
+    });
+
+    expect(captured).toEqual([
+      { model: 'gemini-3.8-flash', thinkingConfig: { thinkingLevel: 'LOW', includeThoughts: false } },
+      { model: 'gemini-3.5-flash-lite', thinkingConfig: { thinkingLevel: 'MINIMAL', includeThoughts: false } },
+    ]);
+  });
+
+  it('distinguishes external abortSignal from internal timeoutMs expiration', async () => {
+    const store = new AiConfigStore(makeTempFile(), { GOOGLE_CLOUD_PROJECT: 'chess-proj' });
+    const client = new VertexAiClient(() => ({
+      models: {
+        async generateContent(params) {
+          return new Promise((_resolve, reject) => {
+            const sig = params.config?.abortSignal;
+            if (sig?.aborted) {
+              reject(new Error('Aborted'));
+              return;
+            }
+            sig?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
+          });
+        },
+      },
+    }));
+
+    const extController = new AbortController();
+    const abortPromise = client.generate(store.resolve(), {
+      systemInstruction: 'Coach',
+      contents: [{ role: 'user', text: 'e4' }],
+      maxOutputTokens: 128,
+      timeoutMs: 5_000,
+      abortSignal: extController.signal,
+    });
+    extController.abort();
+    await expect(abortPromise).rejects.toBeInstanceOf(AiRequestAbortedError);
+
+    await expect(
+      client.generate(store.resolve(), {
+        systemInstruction: 'Coach',
+        contents: [{ role: 'user', text: 'e4' }],
+        maxOutputTokens: 128,
+        timeoutMs: 25,
+      }),
+    ).rejects.toMatchObject({ code: 'timeout', httpStatus: 504 });
   });
 });

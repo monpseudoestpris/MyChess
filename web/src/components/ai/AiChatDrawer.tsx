@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AiChatMessage, AiPositionContext } from '@rcg/shared';
+import { getCoachPersonaProfile, type AiChatMessage, type AiPositionContext } from '@rcg/shared';
 import type { AiSpeakingState } from '../../state/useAiCoach';
+import { CoachPersonaPicker } from '../learn/CoachPersonaPicker';
 import { AiPlainText } from './AiTutorCard';
 import styles from './AiChatDrawer.module.css';
 
@@ -12,6 +13,8 @@ interface Props {
   speaking?: AiSpeakingState;
   onSpeak?: (text: string, sourceId: string) => void | Promise<void>;
   onStopSpeaking?: () => void;
+  coachPersonaId?: string | null;
+  onCoachPersonaChange?: (id: string | null) => void;
   model: string;
   context: AiPositionContext;
   onSend: (context: AiPositionContext, messages: AiChatMessage[], signal?: AbortSignal) => Promise<string>;
@@ -33,6 +36,8 @@ export function AiChatDrawer({
   speaking,
   onSpeak,
   onStopSpeaking,
+  coachPersonaId = null,
+  onCoachPersonaChange,
   model,
   context,
   onSend,
@@ -42,6 +47,7 @@ export function AiChatDrawer({
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const activePersona = getCoachPersonaProfile(coachPersonaId);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const pinnedBottomRef = useRef(true);
@@ -117,7 +123,7 @@ export function AiChatDrawer({
       >
         <header className={styles.head}>
           <div className={styles.titleWrap}>
-            <h3 className={styles.title}>✦ Prof d'échecs IA</h3>
+            <h3 className={styles.title}>{activePersona ? activePersona.name : "✦ Prof d'échecs IA"}</h3>
             <span className={styles.subtitle}>
               {context.openingName
                 ? `${context.openingName} · ${model}`
@@ -125,6 +131,13 @@ export function AiChatDrawer({
             </span>
           </div>
           <div className="row" style={{ gap: 6 }}>
+            {onCoachPersonaChange && (
+              <CoachPersonaPicker
+                variant="compact"
+                value={coachPersonaId}
+                onChange={onCoachPersonaChange}
+              />
+            )}
             {messages.length > 0 && (
               <button
                 type="button"

@@ -6,7 +6,12 @@ import express from 'express';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AiConfigStore } from '../src/ai/aiConfigStore';
 import { AiCoachService } from '../src/ai/aiCoachService';
-import { AiServiceError, type VertexGenerateRequest, type VertexTextGenerator } from '../src/ai/vertexClient';
+import {
+  AiRequestAbortedError,
+  AiServiceError,
+  type VertexGenerateRequest,
+  type VertexTextGenerator,
+} from '../src/ai/vertexClient';
 import { createAiRouter } from '../src/routes/aiRoutes';
 import { PathGuardError } from '../src/security/pathGuard';
 
@@ -178,5 +183,98 @@ describe('AI Routes (/api/ai/*)', () => {
 
     const status = (await (await fetch(`${baseUrl}/api/ai/status`)).json()) as { lastErrorCode: string | null };
     expect(status.lastErrorCode).toBe('offline');
+  });
+
+  it('analyzes full game history and current position on demand using configured model with 90s timeout', async () => {
+    const store = new AiConfigStore(makeTempFile(), {
+      GOOGLE_CLOUD_PROJECT: 'demo-proj',
+      VERTEX_MODEL: 'gemini-4-neon',
+    });
+    const seenCalls: Array<{
+      model: string;
+      promptText: string;
+      thinkingLevel?: string;
+      timeoutMs?: number;
+      maxOutputTokens: number;
+    }> = [];
+    const client: VertexTextGenerator = {
+      async generate(cfg, req) {
+        const model = req.modelOverride ?? cfg.model;
+        seenCalls.push({
+          model,
+          promptText: req.contents[0]?.text ?? '',
+          thinkingLevel: req.thinkingLevel,
+          timeoutMs: req.timeoutMs,
+          maxOutputTokens: req.maxOutputTokens,
+        });
+        return { text: 'Analyse complète depuis le coup 1.', model, latencyMs: 18 };
+      },
+    };
+    const { baseUrl } = await startTestApp(new AiCoachService(store, client));
+
+    const res = await fetch(`${baseUrl}/api/ai/coach`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'live-commentary',
+        context: {
+          fen: START_FEN,
+          playedSan: 'Nc6',
+          bestSan: 'Bb5',
+          evalAfterText: '+0.25',
+          gameMovesSan: ['e4', 'e5', 'Nf3', 'Nc6'],
+        },
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { model: string; text: string };
+    expect(body.model).toBe('gemini-4-neon');
+    expect(seenCalls).toHaveLength(1);
+    expect(seenCalls[0]?.model).toBe('gemini-4-neon');
+    expect(seenCalls[0]?.thinkingLevel).toBe('LOW');
+    expect(seenCalls[0]?.timeoutMs).toBe(90_000);
+    expect(seenCalls[0]?.maxOutputTokens).toBe(2048);
+    expect(seenCalls[0]?.promptText).toContain('FEN actuelle');
+    expect(seenCalls[0]?.promptText).toContain('Historique complet de la partie : 1. e4 e5 2. Nf3 Nc6');
+  });
+
+  it('does not record lastErrorCode timeout when a live-commentary request is superseded/aborted', async () => {
+    const store = new AiConfigStore(makeTempFile(), { GOOGLE_CLOUD_PROJECT: 'demo-proj' });
+    let resolveFirstStarted: (() => void) | null = null;
+    const firstStarted = new Promise<void>((r) => {
+      resolveFirstStarted = r;
+    });
+    const client: VertexTextGenerator = {
+      async generate(cfg, req) {
+        if (req.contents[0]?.text.includes('Dernier coup joué : e4')) {
+          resolveFirstStarted?.();
+          return new Promise((_resolve, reject) => {
+            req.abortSignal?.addEventListener('abort', () => reject(new AiRequestAbortedError()), { once: true });
+          });
+        }
+        return { text: 'Réponse sicilienne.', model: req.modelOverride ?? cfg.model, latencyMs: 10 };
+      },
+    };
+    const { baseUrl } = await startTestApp(new AiCoachService(store, client));
+
+    const firstReq = fetch(`${baseUrl}/api/ai/coach`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'live-commentary', context: { fen: START_FEN, playedSan: 'e4' } }),
+    });
+    await firstStarted;
+
+    const secondRes = await fetch(`${baseUrl}/api/ai/coach`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'live-commentary', context: { fen: START_FEN, playedSan: 'c5' } }),
+    });
+    expect(secondRes.status).toBe(200);
+
+    const firstRes = await firstReq;
+    expect(firstRes.status).toBe(499);
+
+    const status = (await (await fetch(`${baseUrl}/api/ai/status`)).json()) as { lastErrorCode: string | null };
+    expect(status.lastErrorCode).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AiCoachRequest, AiCoachResponse, EngineConfig, PieceColor } from '@rcg/shared';
+import { getCoachPersonaProfile, type AiCoachRequest, type AiCoachResponse, type EngineConfig, type PieceColor } from '@rcg/shared';
 import type { GameState, GameStatus } from '../../domain/chessGame';
 import type { OpeningEntry } from '../../domain/openings';
 import type { CoachMoveFeedback, CoachVerdict } from '../../domain/learn/coachAnalysis';
@@ -10,6 +10,7 @@ import type { PvPreviewRequest, PvPreviewState } from '../../state/usePvPreview'
 import { AiTutorCard } from '../ai/AiTutorCard';
 import { PvLinePlayer } from '../game/PvLinePlayer';
 import { Icon } from '../ui/Icon';
+import { CoachPersonaPicker } from './CoachPersonaPicker';
 import styles from './LearnHub.module.css';
 
 interface Props {
@@ -19,6 +20,8 @@ interface Props {
   currentOpening: OpeningEntry | null;
   playerColor: PieceColor;
   coachStrength: CoachStrength;
+  coachPersonaId: string | null;
+  isHybridEngineActive: boolean;
   opponentEngineId: string | null;
   hasAnalystEngine: boolean;
   pauseOnMistake: boolean;
@@ -35,6 +38,7 @@ interface Props {
   onClosePreview: () => void;
   onStartNew: (color?: PieceColor, strength?: CoachStrength) => void;
   onStrengthChange: (s: CoachStrength) => void;
+  onCoachPersonaChange: (id: string | null) => void;
   onEngineChange: (id: string) => void;
   onPauseOnMistakeChange: (v: boolean) => void;
   onContinue: () => void;
@@ -78,6 +82,7 @@ function badgeClassForVerdict(v: CoachVerdict): string {
 export function CoachModePanel(p: Props) {
   const fb = p.activeFeedback;
   const [autoAiExplain, setAutoAiExplain] = useState(false);
+  const activePersona = getCoachPersonaProfile(p.coachPersonaId);
 
   return (
     <section className={`panel ${styles.card}`}>
@@ -86,6 +91,15 @@ export function CoachModePanel(p: Props) {
         <button type="button" className="primary small" onClick={() => p.onStartNew()}>
           <Icon name="reset" size={14} />Nouvelle partie
         </button>
+      </div>
+
+      <div className={styles.sectionBox}>
+        <CoachPersonaPicker
+          variant="full"
+          value={p.coachPersonaId}
+          onChange={p.onCoachPersonaChange}
+          hybridActive={p.isHybridEngineActive}
+        />
       </div>
 
       {!p.hasAnalystEngine && (
@@ -143,7 +157,7 @@ export function CoachModePanel(p: Props) {
           </div>
         </div>
 
-        {p.engines.length > 1 && (
+        {!p.isHybridEngineActive && p.engines.length > 1 && (
           <div className={styles.headerRow}>
             <span className="small muted">Moteur adversaire</span>
             <select
@@ -292,6 +306,21 @@ export function CoachModePanel(p: Props) {
             </div>
           </div>
 
+          {fb.coachPersonaName && (
+            <div className="row" style={{ gap: 6 }}>
+              {fb.coachPortraitUrl && (
+                <img
+                  src={fb.coachPortraitUrl}
+                  alt=""
+                  width={18}
+                  height={18}
+                  style={{ borderRadius: '50%', objectFit: 'cover', objectPosition: 'center top' }}
+                />
+              )}
+              <span className="small muted">Avis de {fb.coachPersonaName}</span>
+            </div>
+          )}
+
           <p className={styles.prose}>{fb.summary}</p>
 
           {p.aiAvailable && p.onAskAiCoach && (
@@ -306,9 +335,9 @@ export function CoachModePanel(p: Props) {
               </label>
               <AiTutorCard
                 available={p.aiAvailable}
-                contextKey={`coach-${fb.ply}-${fb.fenAfter}`}
-                title="Explication du Prof IA"
-                buttonLabel="Expliquer ce coup (IA)"
+                contextKey={`coach-${fb.ply}-${fb.fenAfter}-${p.coachPersonaId ?? 'neutral'}`}
+                title={activePersona ? `L’analyse de ${activePersona.name} (IA)` : 'Explication du Prof IA'}
+                buttonLabel={activePersona ? `Demander à ${activePersona.shortName} (IA)` : 'Expliquer ce coup (IA)'}
                 compact
                 autoTrigger={autoAiExplain}
                 onAsk={p.onAskAiCoach}
@@ -332,6 +361,17 @@ export function CoachModePanel(p: Props) {
                     winLoss: fb.winLoss,
                     openingName: fb.openingName ?? p.currentOpening?.name,
                     openingEco: fb.openingEco ?? p.currentOpening?.eco,
+                    coachPersonaId: p.coachPersonaId,
+                    ...(fb.gmStyleChoice
+                      ? {
+                          gmStyleMove: {
+                            san: fb.gmStyleChoice.san,
+                            pvSan: fb.gmStyleChoice.pvSan.slice(0, 6),
+                            matchesPlayed: fb.gmStyleChoice.matchesPlayed,
+                            differsFromStockfish: fb.gmStyleChoice.differsFromObjective,
+                          },
+                        }
+                      : {}),
                     alternatives: fb.alternatives.slice(0, 3).map((a) => ({
                       san: a.san,
                       evalText: a.scoreText,
@@ -358,6 +398,35 @@ export function CoachModePanel(p: Props) {
               <span className={styles.metricValue}>{fb.winLoss > 0 ? `−${fb.winLoss}%` : '0%'}</span>
             </div>
           </div>
+
+          {fb.gmStyleChoice && (fb.gmStyleChoice.differsFromObjective || fb.gmStyleChoice.matchesPlayed) && (
+            <>
+              <div className={styles.divider} />
+              <div className={styles.headerRow}>
+                <strong className="small row" style={{ gap: 6, color: 'var(--accent-hi)' }}>
+                  <Icon name="eye" size={14} />
+                  <span>L’œil de {fb.gmStyleChoice.personaName}</span>
+                </strong>
+                <span className={`${styles.badge} mono`}>{fb.gmStyleChoice.san}</span>
+              </div>
+              <p className="small muted" style={{ margin: 0 }}>{fb.gmStyleChoice.commentary}</p>
+              {fb.gmStyleChoice.pvUci.length > 0 && (
+                <PvLinePlayer
+                  lineId={`coach-gm-style-${fb.ply}-${fb.gmStyleChoice.personaId}`}
+                  title={`Style ${fb.gmStyleChoice.personaName} : ${fb.gmStyleChoice.san}`}
+                  kind="alt"
+                  basePly={fb.ply - 1}
+                  baseFen={fb.fenBefore}
+                  pvUci={fb.gmStyleChoice.pvUci}
+                  activePreview={p.activePreview}
+                  onOpenPreview={p.onOpenPreview}
+                  onGotoStep={p.onGotoPreviewStep}
+                  onToggleAutoPlay={p.onTogglePreviewAutoPlay}
+                  onClosePreview={p.onClosePreview}
+                />
+              )}
+            </>
+          )}
 
           {fb.risks.length > 0 && (
             <>
