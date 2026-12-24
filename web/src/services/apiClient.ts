@@ -6,6 +6,7 @@ import type {
   ServerMessage, SrsCard, SrsCardInput, SrsReviewGrade, SrsStatusResponse, StartEngineInstallRequest, StartSyzygyInstallRequest, SyzygyStatusSnapshot, UciIdentity, UciOption,
   GameWeaknessSampleInput,
   AiChatRequest, AiChatResponse, AiCoachRequest, AiCoachResponse, AiConfigPatch, AiSpeakRequest, AiSpeakResponse, AiStatusResponse, AiTestResponse,
+  OpeningBranchAiRequest, OpeningBranchAiResponse, OpeningStudy, OpeningStudyAiRequest, OpeningStudyAiResponse, OpeningStudyBranchInput, OpeningStudyListItem, OpeningStudySaveInput,
 } from '@rcg/shared';
 
 async function req<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -147,6 +148,20 @@ export const api = {
   askAiCoach: (body: AiCoachRequest, signal?: AbortSignal) => req<AiCoachResponse>('POST', '/ai/coach', body, signal),
   chatAiCoach: (body: AiChatRequest, signal?: AbortSignal) => req<AiChatResponse>('POST', '/ai/chat', body, signal),
   speakAiText: (body: AiSpeakRequest, signal?: AbortSignal) => req<AiSpeakResponse>('POST', '/ai/speak', body, signal),
+  generateAiOpeningStudy: (body: OpeningStudyAiRequest, signal?: AbortSignal) =>
+    req<OpeningStudyAiResponse>('POST', '/ai/opening-study', body, signal),
+  generateAiOpeningBranch: (body: OpeningBranchAiRequest, signal?: AbortSignal) =>
+    req<OpeningBranchAiResponse>('POST', '/ai/opening-branch', body, signal),
+  listOpeningStudies: () => req<{ studies: OpeningStudyListItem[] }>('GET', '/opening-studies'),
+  getOpeningStudy: (id: string) => req<{ study: OpeningStudy }>('GET', `/opening-studies/${encodeURIComponent(id)}`),
+  findOpeningStudyByFingerprint: (fp: string) =>
+    req<{ study: OpeningStudy | null }>('GET', `/opening-studies/by-fingerprint?fp=${encodeURIComponent(fp)}`),
+  saveOpeningStudy: (body: OpeningStudySaveInput) =>
+    req<{ study: OpeningStudy }>('POST', '/opening-studies', body),
+  saveOpeningStudyBranch: (studyId: string, body: OpeningStudyBranchInput) =>
+    req<{ study: OpeningStudy }>('POST', `/opening-studies/${encodeURIComponent(studyId)}/branches`, body),
+  deleteOpeningStudy: (id: string) =>
+    req<{ deleted: boolean }>('DELETE', `/opening-studies/${encodeURIComponent(id)}`),
 };
 
 type Listener = (m: ServerMessage) => void;

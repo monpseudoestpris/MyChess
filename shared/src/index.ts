@@ -12,3 +12,4 @@ export * from './engineInstaller';
 export * from './srs';
 export * from './ai';
 export * from './coachPersona';
+export * from './openingStudy';

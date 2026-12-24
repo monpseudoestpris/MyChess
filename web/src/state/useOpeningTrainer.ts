@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MAX_STUDY_PLIES } from '@rcg/shared';
 import {
-  fenAt, gotoPly as gotoGamePly, legalTargets, needsPromotion, pvToSan, statusAt, turnAt,
+  fenAt, gotoPly as gotoGamePly, legalTargets, needsPromotion, newGame, playUci, pvToSan, START_FEN, statusAt, turnAt,
   type GameState,
 } from '../domain/chessGame';
+import { buildCustomOpeningFromLine } from '../domain/openingStudy';
 import type { AdvisorHint } from './useChessApp';
 import type { AppOpeningPrefs } from '../components/settings/SettingsModal';
 import {
@@ -47,16 +49,20 @@ export interface OpeningTrainerEngineOpts {
   engineHintLoading: boolean;
   hasAdvisorEngine: boolean;
   onRequestEngineAdvice: (g: GameState) => void;
+  onProbeDeviation?: (ply: number, uci: string) => void;
 }
 
 export function useOpeningTrainer(active: boolean, index: OpeningIndex | null, engineOpts: OpeningTrainerEngineOpts) {
-  const { prefs, engineHint, hasAdvisorEngine, onRequestEngineAdvice } = engineOpts;
+  const { prefs, engineHint, hasAdvisorEngine, onRequestEngineAdvice, onProbeDeviation } = engineOpts;
   const [progress, setProgress] = useState<OpeningProgress>(() => loadOpeningProgress());
   const [filter, setFilter] = useState<OpeningTrainerFilter>({ query: '', volume: 'all', status: 'all' });
   const [side, setSide] = useState<TrainerSide>('w');
   // Guidé par défaut : accompagne sur les premiers coups avec flèches + variantes
   const [mode, setMode] = useState<TrainerMode>('guided');
   const [session, setSession] = useState<OpeningTrainerSession | null>(null);
+  const [customRecording, setCustomRecording] = useState(false);
+  const [customGame, setCustomGame] = useState<GameState>(() => newGame(START_FEN));
+  const [probeDeviationMode, setProbeDeviationMode] = useState(false);
   const [runId, setRunId] = useState(0);
   const recordedRunRef = useRef<number>(-1);
   const lastAdvisedFenRef = useRef<string | null>(null);
@@ -66,10 +72,17 @@ export function useOpeningTrainer(active: boolean, index: OpeningIndex | null, e
     [index, filter, progress],
   );
 
-  const startOpening = useCallback((entry: OpeningEntry, nextSide = side, nextMode = mode) => {
+  const startOpening = useCallback((entry: OpeningEntry, nextSide = side, nextMode = mode, revealAll = false) => {
+    setCustomRecording(false);
+    setProbeDeviationMode(false);
     const created = createOpeningSession(entry, nextSide, nextMode);
     if (!created) return;
-    setSession(created);
+    if (revealAll) {
+      const revealed = revealOpeningLine(created);
+      setSession({ ...revealed, game: gotoGamePly(revealed.game, Math.min(1, revealed.game.moves.length)) });
+    } else {
+      setSession(created);
+    }
     setRunId((n) => n + 1);
   }, [side, mode]);
 
@@ -130,8 +143,48 @@ export function useOpeningTrainer(active: boolean, index: OpeningIndex | null, e
 
   const playMove = useCallback((m: BoardMove) => {
     const uci = `${m.from}${m.to}${m.promotion ?? ''}`;
+    if (customRecording) {
+      setCustomGame((g) => {
+        if (g.moves.length >= MAX_STUDY_PLIES) return g;
+        return playUci(g, uci) ?? g;
+      });
+      return;
+    }
+    if (probeDeviationMode && session) {
+      setProbeDeviationMode(false);
+      onProbeDeviation?.(session.game.ply, uci);
+      return;
+    }
     setSession((s) => (s ? submitTrainerMove(s, uci, index) : s));
-  }, [index]);
+  }, [index, customRecording, probeDeviationMode, session, onProbeDeviation]);
+
+  const toggleCustomRecording = useCallback(() => {
+    setProbeDeviationMode(false);
+    setCustomRecording((prev) => {
+      if (!prev) setCustomGame(newGame(START_FEN));
+      return !prev;
+    });
+  }, []);
+
+  const undoCustomMove = useCallback(() => {
+    setCustomGame((g) => {
+      if (g.moves.length === 0) return g;
+      const moves = g.moves.slice(0, -1);
+      return { startFen: g.startFen, moves, ply: moves.length };
+    });
+  }, []);
+
+  const commitCustomLine = useCallback(() => {
+    const uci = customGame.moves.map((m) => m.uci);
+    const res = buildCustomOpeningFromLine(uci, index);
+    if (!res.ok) return;
+    setCustomRecording(false);
+    startOpening(res.entry, side, 'guided', true);
+  }, [customGame, index, side, startOpening]);
+
+  const toggleProbeDeviation = useCallback(() => {
+    setProbeDeviationMode((v) => !v);
+  }, []);
 
   const selectContinuation = useCallback((cont: OpeningContinuation) => {
     setSession((cur) => {
@@ -160,7 +213,17 @@ export function useOpeningTrainer(active: boolean, index: OpeningIndex | null, e
   }, []);
 
   const gotoPly = useCallback((ply: number) => {
-    setSession((s) => (s ? { ...s, game: gotoGamePly(s.game, ply) } : s));
+    setSession((s) => {
+      if (!s) return s;
+      if (ply <= s.game.moves.length) {
+        return { ...s, game: gotoGamePly(s.game, ply) };
+      }
+      if (s.mode === 'guided' && ply <= s.lineUci.length) {
+        const revealed = revealOpeningLine(s);
+        return { ...revealed, game: gotoGamePly(revealed.game, ply) };
+      }
+      return s;
+    });
   }, []);
 
   const resetProgress = useCallback(() => {
@@ -195,6 +258,27 @@ export function useOpeningTrainer(active: boolean, index: OpeningIndex | null, e
   }, [engineHint, sessionFen]);
 
   const board = useMemo(() => {
+    if (customRecording) {
+      const g = customGame;
+      const fen = fenAt(g);
+      const turn = turnAt(g);
+      const status = statusAt(g);
+      const lastMove = g.ply > 0 ? { from: g.moves[g.ply - 1]!.from, to: g.moves[g.ply - 1]!.to } : null;
+      const canPlay = g.moves.length < MAX_STUDY_PLIES && status.result === '*';
+      return {
+        fen,
+        turn,
+        status,
+        orientation: (side === 'b' ? 'b' : 'w') as 'w' | 'b',
+        lastMove,
+        arrows: [],
+        hintSquare: null,
+        interactive: canPlay,
+        humanSide: canPlay ? turn : null,
+        legalTargets: (from: string) => legalTargets(g, from),
+        needsPromotion: (from: string, to: string) => needsPromotion(g, from, to),
+      };
+    }
     if (!session) return null;
     const g = session.game;
     const fen = fenAt(g);
@@ -203,11 +287,13 @@ export function useOpeningTrainer(active: boolean, index: OpeningIndex | null, e
     const lastMove = g.ply > 0 ? { from: g.moves[g.ply - 1]!.from, to: g.moves[g.ply - 1]!.to } : null;
     const atLive = g.ply === g.moves.length;
     const canExploreMore = session.mode === 'guided' && (session.status === 'completed' || session.status === 'exploring') && status.result === '*';
-    const canPlay = atLive && (session.status === 'playing' || session.status === 'wrong' || canExploreMore);
+    const canPlay = probeDeviationMode
+      ? status.result === '*'
+      : atLive && (session.status === 'playing' || session.status === 'wrong' || canExploreMore);
     const orientation: 'w' | 'b' = session.side === 'b' ? 'b' : 'w';
-    const baseArrows = getTrainerArrows(session, continuations, prefs.showOpeningArrows);
+    const baseArrows = probeDeviationMode ? [] : getTrainerArrows(session, continuations, prefs.showOpeningArrows);
     const arrows = [...baseArrows];
-    if (activeEngineHint && activeEngineHint.move.length >= 4 && session.mode === 'guided') {
+    if (!probeDeviationMode && activeEngineHint && activeEngineHint.move.length >= 4 && session.mode === 'guided') {
       const from = activeEngineHint.move.slice(0, 2);
       const to = activeEngineHint.move.slice(2, 4);
       if (!arrows.some((a) => a.from === from && a.to === to)) {
@@ -222,15 +308,16 @@ export function useOpeningTrainer(active: boolean, index: OpeningIndex | null, e
       orientation,
       lastMove,
       arrows,
-      hintSquare: getTrainerHintSquare(session),
+      hintSquare: probeDeviationMode ? null : getTrainerHintSquare(session),
       interactive: canPlay,
       humanSide: canPlay ? turn : null,
       legalTargets: (from: string) => legalTargets(g, from),
       needsPromotion: (from: string, to: string) => needsPromotion(g, from, to),
     };
-  }, [session, continuations, prefs.showOpeningArrows, activeEngineHint]);
+  }, [session, continuations, prefs.showOpeningArrows, activeEngineHint, customRecording, customGame, side, probeDeviationMode]);
 
   const currentOpeningId = session ? openingId(session.opening) : null;
+  const customMovesSan = useMemo(() => customGame.moves.map((m) => m.san), [customGame]);
 
   return {
     progress,
@@ -243,6 +330,9 @@ export function useOpeningTrainer(active: boolean, index: OpeningIndex | null, e
     continuations,
     activeEngineHint,
     currentOpeningId,
+    customRecording,
+    customMovesSan,
+    probeDeviationMode,
     board,
     actions: {
       startOpening,
@@ -256,6 +346,10 @@ export function useOpeningTrainer(active: boolean, index: OpeningIndex | null, e
       retry,
       gotoPly,
       resetProgress,
+      toggleCustomRecording,
+      undoCustomMove,
+      commitCustomLine,
+      toggleProbeDeviation,
     },
   };
 }

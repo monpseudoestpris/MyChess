@@ -12,6 +12,8 @@ import {
   type AiSpeakResponse,
   type AiStatusResponse,
   type AiTestResponse,
+  type OpeningBranchAiResponse,
+  type OpeningStudyAiResponse,
 } from '@rcg/shared';
 import { PathGuardError } from '../security/pathGuard';
 import { AiConfigStore } from './aiConfigStore';
@@ -21,6 +23,14 @@ import {
   buildConnectionTestPrompt,
   buildReviewSummaryPrompt,
 } from './chessPromptBuilder';
+import {
+  buildOpeningBranchPrompt,
+  buildOpeningStudyPrompt,
+  parseOpeningBranchAiOutput,
+  parseOpeningBranchAiRequest,
+  parseOpeningStudyAiOutput,
+  parseOpeningStudyAiRequest,
+} from './openingStudyPromptBuilder';
 import { GoogleTtsClient, type GoogleTtsSynthesizer } from './googleTtsClient';
 import {
   AiRequestAbortedError,
@@ -341,6 +351,70 @@ export class AiCoachService {
 
     this.enforceRateLimit(clientKey);
     return this.tts.synthesize(cfg, body.text);
+  }
+
+  async generateOpeningStudy(
+    raw: unknown,
+    clientKey = 'local',
+    abortSignal?: AbortSignal,
+  ): Promise<OpeningStudyAiResponse> {
+    const req = parseOpeningStudyAiRequest(raw);
+    const cfg = this.configStore.resolve();
+    if (!cfg.configured) {
+      throw new AiServiceError('unconfigured', 'Prof IA non configuré.', 503);
+    }
+    if (!cfg.enabled) {
+      throw new AiServiceError('disabled', 'Prof IA désactivé dans les paramètres.', 503);
+    }
+    this.enforceRateLimit(clientKey);
+
+    try {
+      const res = await this.client.generate(cfg, {
+        ...buildOpeningStudyPrompt(req),
+        ...(abortSignal ? { abortSignal } : {}),
+      });
+      const parsed = parseOpeningStudyAiOutput(res.text, req, { model: res.model, latencyMs: res.latencyMs });
+      this.configStore.setLastErrorCode(null);
+      return parsed;
+    } catch (err) {
+      if (err instanceof AiRequestAbortedError) throw err;
+      if (err instanceof AiServiceError) {
+        this.configStore.setLastErrorCode(err.code);
+      }
+      throw err;
+    }
+  }
+
+  async generateOpeningBranch(
+    raw: unknown,
+    clientKey = 'local',
+    abortSignal?: AbortSignal,
+  ): Promise<OpeningBranchAiResponse> {
+    const req = parseOpeningBranchAiRequest(raw);
+    const cfg = this.configStore.resolve();
+    if (!cfg.configured) {
+      throw new AiServiceError('unconfigured', 'Prof IA non configuré.', 503);
+    }
+    if (!cfg.enabled) {
+      throw new AiServiceError('disabled', 'Prof IA désactivé dans les paramètres.', 503);
+    }
+    this.enforceRateLimit(clientKey);
+
+    try {
+      const res = await this.client.generate(cfg, {
+        ...buildOpeningBranchPrompt(req),
+        ...(abortSignal ? { abortSignal } : {}),
+      });
+      const parsed = parseOpeningBranchAiOutput(res.text, req, { model: res.model, latencyMs: res.latencyMs });
+      this.configStore.setLastErrorCode(null);
+      return parsed;
+    } catch (err) {
+      if (err instanceof AiRequestAbortedError) throw err;
+      if (err instanceof AiServiceError) {
+        this.configStore.setLastErrorCode(err.code);
+      }
+      throw err;
+    }
   }
 }
 

@@ -13,6 +13,7 @@ import { usePvPreview } from './state/usePvPreview';
 import { analyzePositionDangers } from './domain/tacticalThreats';
 import { useOpenings } from './state/useOpenings';
 import { useOpeningTrainer } from './state/useOpeningTrainer';
+import { useOpeningStudy } from './state/useOpeningStudy';
 import { useEndgameTrainer } from './state/useEndgameTrainer';
 import { usePuzzleMode } from './state/usePuzzleMode';
 import { useGameViewer } from './state/useGameViewer';
@@ -44,6 +45,7 @@ import { PersonalityCardModal } from './components/personality/PersonalityCardMo
 import { CompetitionPanel } from './components/competition/CompetitionPanel';
 import { PuzzlePanel } from './components/puzzles/PuzzlePanel';
 import { OpeningTrainerPanel } from './components/openings/OpeningTrainerPanel';
+import { OpeningStudyPanel } from './components/openings/OpeningStudyPanel';
 import { EndgameTrainerPanel } from './components/endgames/EndgameTrainerPanel';
 import { LearnSubNav, type LearnTab } from './components/learn/LearnSubNav';
 import { CenterControlPanel } from './components/learn/CenterControlPanel';
@@ -94,16 +96,27 @@ export function App() {
   const [openingPrefs, setOpeningPrefs] = useState<AppOpeningPrefs>(() => loadOpeningPrefs());
   const updateOpeningPrefs = (next: AppOpeningPrefs) => { setOpeningPrefs(next); saveOpeningPrefs(next); };
   const puzzles = usePuzzleMode(view === 'puzzles');
+  const probeDeviationRef = useRef<(ply: number, uci: string) => void>(() => {});
   const trainer = useOpeningTrainer(view === 'learn' && learnTab === 'openings', openings.index, {
     prefs: openingPrefs,
     engineHint: app.advisorHint,
     engineHintLoading: app.advisorLoading,
     hasAdvisorEngine: Boolean(app.advisorEngineId),
     onRequestEngineAdvice: (g) => app.actions.requestHint(undefined, g),
+    onProbeDeviation: (ply, uci) => probeDeviationRef.current(ply, uci),
   });
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const endgames = useEndgameTrainer(view === 'learn' && learnTab === 'endgames', app.engines);
   const ai = useAiCoach();
+  const openingStudy = useOpeningStudy({
+    active: view === 'learn' && learnTab === 'openings',
+    opening: trainer.session?.opening ?? null,
+    side: trainer.side,
+    engines: app.engines,
+    aiAvailable: Boolean(ai.status?.available),
+    hasActiveDatabase: Boolean(viewer.database.loaded),
+  });
+  probeDeviationRef.current = (ply, uci) => { void openingStudy.analyzeBranch(ply, uci); };
   const learn = useLearnHub(view === 'learn', learnTab, app.ws, app.engines, openings.index, playerProfile?.history ?? [], ai.coachPersonaId);
 
   const [puzzleFlipId, setPuzzleFlipId] = useState<string | null>(null);
@@ -1714,6 +1727,64 @@ export function App() {
                   />
                 ) : learnTab === 'openings' ? (
                   <>
+                    <OpeningStudyPanel
+                      opening={trainer.session?.opening ?? null}
+                      openingIndex={openings.index}
+                      trainerMode={trainer.mode}
+                      currentPly={trainer.session?.game.ply ?? 0}
+                      maxPly={trainer.session?.game.moves.length ?? 0}
+                      currentFen={tBoard?.fen ?? START_FEN}
+                      continuations={trainer.continuations}
+                      humanNode={tBoard ? openingStudy.getHumanNodeForFen(tBoard.fen) : null}
+                      phase={openingStudy.phase}
+                      progressDone={openingStudy.progressDone}
+                      progressTotal={openingStudy.progressTotal}
+                      study={openingStudy.study}
+                      savedList={openingStudy.savedList}
+                      activeBranch={openingStudy.activeBranch}
+                      error={openingStudy.error}
+                      infoBanner={openingStudy.infoBanner}
+                      hasStockfish={openingStudy.hasStockfish}
+                      aiAvailable={Boolean(ai.status?.available)}
+                      customRecording={trainer.customRecording}
+                      customMovesSan={trainer.customMovesSan}
+                      probeDeviationMode={trainer.probeDeviationMode}
+                      onAnalyzeLine={(regen) => { void openingStudy.analyzeCurrentLine(regen); }}
+                      onAnalyzeBranch={(ply, uci) => { void openingStudy.analyzeBranch(ply, uci); }}
+                      onCancel={openingStudy.cancel}
+                      onGotoPly={trainer.actions.gotoPly}
+                      onClearActiveBranch={() => openingStudy.setActiveBranch(null)}
+                      onLoadSavedStudy={(id) => {
+                        void openingStudy.loadSavedStudy(id).then((loaded) => {
+                          if (!loaded) return;
+                          setTrainerFlipped(false);
+                          trainer.actions.changeSide(loaded.side);
+                          trainer.actions.startOpening(
+                            {
+                              eco: loaded.eco ?? 'PERSO',
+                              name: loaded.title,
+                              pgn: loaded.lineSan.join(' '),
+                              key: loaded.fingerprint,
+                              uci: loaded.lineUci,
+                              san: loaded.lineSan,
+                            },
+                            loaded.side,
+                            'guided',
+                            true,
+                          );
+                        });
+                      }}
+                      onDeleteSavedStudy={(id) => { void openingStudy.deleteSavedStudy(id); }}
+                      onLoadCustomOpening={(entry) => {
+                        setTrainerFlipped(false);
+                        trainer.actions.startOpening(entry, trainer.side, 'guided', true);
+                      }}
+                      onToggleCustomRecording={trainer.actions.toggleCustomRecording}
+                      onUndoCustomMove={trainer.actions.undoCustomMove}
+                      onCommitCustomLine={trainer.actions.commitCustomLine}
+                      onToggleProbeDeviation={trainer.actions.toggleProbeDeviation}
+                      onOpenSettings={() => setShowSettings(true)}
+                    />
                     <OpeningTrainerPanel
                   loading={openings.loading}
                   error={openings.error}

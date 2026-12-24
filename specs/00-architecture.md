@@ -29,7 +29,7 @@ flowchart LR
 ```
 
 - **Persistance locale (`data/`)** :
-  - `engines.json` (`EngineStore`), `profile.json` (`ProfileStore`), `puzzles.json` (`PuzzleStore`), `books.json` (`BookStore`), `databases.json` (`GameDbStore`), `srs.json` (`SrsStore`, écriture atomique `.tmp` → `renameSync`), `ai.json` (`AiConfigStore`, optionnel, écriture atomique + `chmod 0600`).
+  - `engines.json` (`EngineStore`), `profile.json` (`ProfileStore`), `puzzles.json` (`PuzzleStore`), `books.json` (`BookStore`), `databases.json` (`GameDbStore`), `srs.json` (`SrsStore`, écriture atomique `.tmp` → `renameSync`), `opening-studies.json` (`OpeningStudyStore`, écriture atomique `.tmp` → `renameSync`), `ai.json` (`AiConfigStore`, optionnel, écriture atomique + `chmod 0600`).
   - `data/personalities/<dialect>/` (Atelier Sur-Mesure), `data/engines/<engineId>/` (binaires installés + poids `lc0/weights/`), `data/syzygy/` (tablebases `.rtbw`/`.rtbz`).
 - **Persistance client (`localStorage`)** : 20 clés de préférences UI et progression pédagogique (`mychess.*`, plus `rcg.sound.muted` pour le son).
 

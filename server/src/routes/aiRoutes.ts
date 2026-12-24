@@ -92,5 +92,29 @@ export function createAiRouter(aiService: AiCoachService): Router {
     }
   });
 
+  r.post('/opening-study', async (req, res, next) => {
+    const abort = attachClientAbort(res);
+    try {
+      const result = await aiService.generateOpeningStudy(req.body, clientKeyOf(req), abort.signal);
+      res.json(result);
+    } catch (err) {
+      handleAiError(err, res, next);
+    } finally {
+      abort.cleanup();
+    }
+  });
+
+  r.post('/opening-branch', async (req, res, next) => {
+    const abort = attachClientAbort(res);
+    try {
+      const result = await aiService.generateOpeningBranch(req.body, clientKeyOf(req), abort.signal);
+      res.json(result);
+    } catch (err) {
+      handleAiError(err, res, next);
+    } finally {
+      abort.cleanup();
+    }
+  });
+
   return r;
 }

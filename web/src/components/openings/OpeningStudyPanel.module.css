@@ -1,0 +1,397 @@
+.studyRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.progressBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2, #191d26);
+  border: 1px solid var(--border);
+}
+
+.progressTrack {
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--accent, #cfa861);
+  transition: width 180ms ease;
+}
+
+.dividerBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.fieldList {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.fieldItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+
+.fieldItem:first-child {
+  border-top: none;
+  padding-top: 2px;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-hi, #e5c481);
+}
+
+.fieldText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.moveHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.moveNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.evalBadge {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, #191d26);
+  color: var(--text);
+}
+
+.verdictSolid {
+  color: #6fd18e;
+  border-color: rgba(111, 209, 142, 0.4);
+}
+
+.verdictDubious {
+  color: #e8b85a;
+  border-color: rgba(232, 184, 90, 0.4);
+}
+
+.verdictMistake {
+  color: #e7786a;
+  border-color: rgba(231, 120, 106, 0.45);
+}
+
+.verdictTransposition {
+  color: #7ca6b8;
+  border-color: rgba(124, 166, 184, 0.45);
+}
+
+.varList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.varBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, #191d26);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.varBtn:hover {
+  border-color: var(--accent, #cfa861);
+}
+
+.varBtnActive {
+  border-color: var(--accent-hi, #e5c481);
+}
+
+.varMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pgnInput {
+  width: 100%;
+  min-height: 68px;
+  resize: vertical;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-deep, #0b0d11);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.savedList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.savedRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.savedItemBtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, #191d26);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.savedItemBtn:hover {
+  border-color: var(--accent, #cfa861);
+}
+
+.compactMoves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.moveChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  min-height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, #191d26);
+  color: var(--text);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.moveChip:hover {
+  border-color: var(--accent, #cfa861);
+}
+
+.moveChipActive {
+  border-color: var(--accent-hi, #e5c481);
+  color: var(--accent-hi, #e5c481);
+  background: rgba(207, 168, 97, 0.12);
+}
+
+.inlinePreview {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: left;
+}
+
+/* Fenêtre flottante discrète (non bloquante : l'échiquier reste visible et jouable) */
+.floatingModal {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(68vh, 560px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid rgba(207, 168, 97, 0.35);
+  background: rgba(16, 18, 23, 0.96);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.modalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(19, 22, 29, 0.95);
+}
+
+.modalTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.modalTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modalTabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.modalBody {
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+
+.modalMoveList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.modalMoveRow {
+  padding: 10px 8px;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 120ms ease;
+}
+
+.modalMoveRow:first-child {
+  border-top: none;
+  padding-top: 4px;
+}
+
+.modalMoveRow:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.modalMoveRowActive {
+  background: rgba(207, 168, 97, 0.09);
+}
+
+.modalMoveHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.modalText {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 1.52;
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: left;
+}
+
+.modalTextMuted {
+  margin: 0 0 3px;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: left;
+}

@@ -62,6 +62,7 @@
   3. **Bilan Stockfish** (`GameReviewPanel.tsx`) : synthèse pédagogique globale de la partie + explication à la demande sur le pli sélectionné.
   4. **Discussion contextuelle** (`AiChatDrawer.tsx`) : tchat sur la position courante avec questions rapides et saisie libre.
   5. **Problèmes & Révisions SRS** (`PuzzlePanel.tsx`, `SrsReviewPanel.tsx`) : indice pédagogique anti-spoiler (interdiction de révéler le coup gagnant ni sa case d'arrivée).
+  6. **Études d'ouvertures (`POST /api/ai/opening-study` & `POST /api/ai/opening-branch`)** : rédaction JSON structurée en 1 passe sur une ligne (`timeoutMs: 90 s`, `maxOutputTokens: 4096`) et commentaire ciblé de déviation (`timeoutMs: 30 s`, `maxOutputTokens: 1024`), ancrés strictement sur `<stockfish_facts>` (`MultiPV 3` + `WDL`), avec validation JSON stricte côté serveur (`AiServiceError('invalid')` si malformé) et annulation `499` propre.
 
 ## 6. Critères d'Acceptation Vérifiables
 

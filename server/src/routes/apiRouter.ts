@@ -9,12 +9,14 @@ import { PuzzleStore } from '../storage/puzzleStore';
 import { BookStore } from '../storage/bookStore';
 import { GameDbStore } from '../storage/gameDbStore';
 import { SrsStore } from '../storage/srsStore';
+import { OpeningStudyStore } from '../storage/openingStudyStore';
 import { PuzzleDatabase } from '../puzzles/puzzleDatabase';
 import { GameDatabaseService } from '../databases/gameDatabaseService';
 import { createDatabaseRouter } from './databaseRoutes';
 import { createEngineInstallRouter } from './engineInstallRoutes';
 import { createSyzygyRouter } from './syzygyRoutes';
 import { createSrsRouter } from './srsRoutes';
+import { createOpeningStudyRouter } from './openingStudyRoutes';
 import { createAiRouter } from './aiRoutes';
 import { AiConfigStore, detectGcloudDefaultProject } from '../ai/aiConfigStore';
 import { AiCoachService } from '../ai/aiCoachService';
@@ -117,6 +119,9 @@ export function createApiRouter(
       (Reflect.get(process, 'env') as Record<string, string | undefined> | undefined) ?? {},
       detectGcloudDefaultProject,
     ),
+  ),
+  openingStudyStore: OpeningStudyStore = new OpeningStudyStore(
+    path.join(path.dirname(appPersonalitiesDir), 'opening-studies.json'),
   ),
 ): Router {
   const r = express.Router();
@@ -482,6 +487,7 @@ export function createApiRouter(
 
   r.use('/databases', createDatabaseRouter(gameDbService, gameDbStore));
   r.use('/srs', createSrsRouter(srsStore));
+  r.use('/opening-studies', createOpeningStudyRouter(openingStudyStore));
   r.use('/ai', createAiRouter(aiCoachService));
 
   r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
